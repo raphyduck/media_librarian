@@ -53,7 +53,14 @@ module MediaLibrarian
               path = url
               torrent_type = 2
             elsif url.to_s != ''
-              path = TorrentSearch.get_torrent_file(tdid, url, tracker: torrent[:tracker])
+              begin
+                path = TorrentSearch.get_torrent_file(tdid, url, tracker: torrent[:tracker])
+              rescue StandardError => e
+                # A dead link (e.g. Jackett 404) must count as a failed attempt for
+                # this row only, not abort the whole pending-downloads pass.
+                register_download_failure(torrent_row, "could not fetch the torrent file from '#{url}' (#{e.class}: #{e.message})")
+                next
+              end
             else
               speaker.speak_up 'no_download setting is activated for this tracker, please download manually.'
               path = 'nodl'
