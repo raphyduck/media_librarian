@@ -14,8 +14,16 @@ class TorrentSearch
       state = status.empty? ? 'none' : status['state'].to_s rescue ''
     end
     app.speaker.speak_up("Progress for #{download[:name]} is #{progress}, state is #{state}, expires in #{(Time.parse(download[:updated_at]) + 30.days - Time.now).to_i / 3600 / 24} days") if Env.debug?
-    app.db.touch_rows('torrents', {:name => download[:name]}) unless ['Downloading', 'none', ''].include?(state)
-    return if progress < 100 && (Time.parse(download[:updated_at]) >= Time.now - timeout.to_i.days && state != 'none' || !['Downloading', 'none', ''].include?(state))
+    # Paused/Queued/Error rows are never refreshed (a refreshed row would never
+    # expire and keeps blocking new candidates of the same media): they age from
+    # created_at, and are removed once past the timeout, without deleting data.
+    paused_like = !['Downloading', 'none', ''].include?(state)
+    if paused_like && progress < 100 && download[:created_at] && Time.parse(download[:created_at].to_s) < Time.now - timeout.to_i.days
+      app.speaker.speak_up("Download #{download[:name]} (tid '#{download[:torrent_id]}') is #{state} since #{download[:created_at]}, removing it from download entries")
+      app.t_client.delete_torrent(download[:name], download[:torrent_id], 0)
+      return
+    end
+    return if progress < 100 && (Time.parse(download[:updated_at]) >= Time.now - timeout.to_i.days && state != 'none' || paused_like)
     if progress >= 100
       app.db.update_rows('torrents', {:status => 4}, {:name => download[:name]})
     elsif Time.parse(download[:updated_at]) < Time.now - timeout.to_i.days
