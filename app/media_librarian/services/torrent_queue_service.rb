@@ -98,19 +98,34 @@ module MediaLibrarian
         end
       end
 
+      # Torrents added by download_file are forced paused (add_paused). When the
+      # options cannot be matched back to the torrent, they must still be resumed,
+      # otherwise they stay paused at 0% forever.
+      ADDED_TORRENT_MAX_RETRIES = 5
+
       def process_added_torrents
         while Cache.queue_state_get('deluge_torrents_added').length != 0
           tid = Cache.queue_state_shift('deluge_torrents_added')
           tries = 10
           begin
             status = app.t_client.get_torrent_status(tid, ['name', 'files', 'total_size', 'progress'])
+            # The torrent is not visible yet (empty status): put the tid back in
+            # the queue for a bounded number of attempts instead of dropping it.
+            if !status.is_a?(Hash) || status.empty?
+              requeue_added_torrent(tid)
+              next
+            end
             # The torrent can be gone from the client by the time the queue is
             # processed, leaving status without a name: the fuzzy-name fallback
             # must not crash on nil[0..30].
-            status_name = status.is_a?(Hash) ? status['name'].to_s : ''
+            status_name = status['name'].to_s
             opts = Cache.queue_state_select('deluge_options') { |_, v| v && v[:info_hash] == tid }
             opts = Cache.queue_state_select('deluge_options') { |torrent_name, _| torrent_name == status_name } if opts.nil? || opts.empty?
             opts = Cache.queue_state_select('deluge_options') { |torrent_name, _| status_name != '' && app.str_closeness.getDistance(torrent_name.to_s[0..30], status_name[0..30]) > 0.9 } if opts.nil? || opts.empty?
+            if (opts || {}).empty?
+              speaker.speak_up("No options found for added torrent #{status_name} (tid '#{tid}'), resuming it anyway")
+              app.t_client.resume_torrent([tid])
+            end
             speaker.speak_up("Processing added torrent #{status['name']} (tid '#{tid})'") unless (opts || {}).empty?
             (opts || {}).each do |torrent_name, option|
               torrent_cache = app.db.get_rows('torrents', { name: torrent_name }).first
@@ -146,6 +161,20 @@ module MediaLibrarian
             end
           end
         end
+      end
+
+      # Bounded retry for a tid whose status is still empty. The counter lives in
+      # memory, not in the queue entry: queue entries are plain tids, deduplicated
+      # by value and matched by handle_invalid_torrent.
+      def requeue_added_torrent(tid)
+        @added_retries ||= Hash.new(0)
+        @added_retries[tid] += 1
+        if @added_retries[tid] > ADDED_TORRENT_MAX_RETRIES
+          speaker.tell_error(StandardError.new("Added torrent tid '#{tid}' still not visible after #{ADDED_TORRENT_MAX_RETRIES} retries, giving up"), Utils.arguments_dump(binding))
+          @added_retries.delete(tid)
+          return
+        end
+        Cache.queue_state_add_or_update('deluge_torrents_added', tid)
       end
 
       def process_completed_torrents
