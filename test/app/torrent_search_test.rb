@@ -259,4 +259,81 @@ class TorrentSearchTest < Minitest::Test
     assert_includes names, 'NotInLibrary.2025.1080p', 'a film absent from the library keeps waiting normally'
     assert_equal 1, db.rows.find { |r| r[:name] == 'NotInLibrary.2025.1080p' }[:status]
   end
+
+  # check_status regression tests: a status 3 row stuck in the client's Paused
+  # state must age from created_at (never refreshed), and be expired after the
+  # timeout without deleting data.
+  class RecordingTorrentClient
+    attr_reader :deleted, :touched
+    def initialize(state:, progress: 0)
+      @state = state
+      @progress = progress
+      @deleted = []
+    end
+    def get_torrent_status(_tid, _fields)
+      { 'state' => @state, 'progress' => @progress }
+    end
+    def delete_torrent(name, tid, remove_opts = 0)
+      @deleted << [name, tid, remove_opts]
+    end
+  end
+
+  class RecordingDb < FakeTorrentsDb
+    attr_reader :touched
+    def initialize(rows)
+      super
+      @touched = []
+    end
+    def touch_rows(table, selector = {}, *)
+      @touched << selector
+    end
+  end
+
+  def paused_row(created_at:, updated_at:)
+    { :name => 'Paused.Movie.2160p', :identifiers => 'movieA2025', :status => 3,
+      :torrent_id => 'b971d9abc', :created_at => created_at.utc.iso8601, :updated_at => updated_at.utc.iso8601 }
+  end
+
+  def test_check_status_expires_old_paused_torrent_from_created_at
+    now = Time.now
+    row = paused_row(created_at: now - 40 * 86_400, updated_at: now - 1 * 86_400)
+    client = RecordingTorrentClient.new(state: 'Paused')
+    db = RecordingDb.new([row])
+    @environment.application.db = db
+    @environment.application.define_singleton_method(:t_client) { client }
+
+    TorrentSearch.check_status('movieA2025', 30, row)
+
+    assert_equal [['Paused.Movie.2160p', 'b971d9abc', 0]], client.deleted,
+                 'a paused torrent older than the timeout must be removed with remove_opts 0 (no data deletion)'
+    assert_empty db.touched, 'a paused row must never have updated_at refreshed'
+  end
+
+  def test_check_status_keeps_recent_paused_torrent_without_refreshing_it
+    now = Time.now
+    row = paused_row(created_at: now - 2 * 86_400, updated_at: now - 1 * 86_400)
+    client = RecordingTorrentClient.new(state: 'Paused')
+    db = RecordingDb.new([row])
+    @environment.application.db = db
+    @environment.application.define_singleton_method(:t_client) { client }
+
+    TorrentSearch.check_status('movieA2025', 30, row)
+
+    assert_empty client.deleted, 'a recent paused torrent must not be removed'
+    assert_empty db.touched, 'a paused row must not have updated_at refreshed'
+  end
+
+  def test_check_status_leaves_progressing_downloading_torrent_untouched
+    now = Time.now
+    row = paused_row(created_at: now - 40 * 86_400, updated_at: now - 1 * 86_400)
+    client = RecordingTorrentClient.new(state: 'Downloading', progress: 42)
+    db = RecordingDb.new([row])
+    @environment.application.db = db
+    @environment.application.define_singleton_method(:t_client) { client }
+
+    TorrentSearch.check_status('movieA2025', 30, row)
+
+    assert_empty client.deleted, 'a progressing Downloading torrent must not be expired by created_at'
+    assert_empty db.touched, 'Downloading rows keep the existing behaviour (no touch)'
+  end
 end

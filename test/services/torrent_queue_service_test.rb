@@ -92,6 +92,53 @@ class TorrentQueueServiceTest < Minitest::Test
     assert_empty errors, "no error expected when the torrent is gone: #{errors.inspect}"
   end
 
+  # Regression: a torrent added paused by download_file whose options cannot be
+  # matched back must still be resumed, instead of staying paused at 0% forever.
+  def test_process_added_torrents_resumes_when_options_not_found
+    added = ['tid-orphan']
+    resumed = []
+    t_client = Object.new
+    t_client.define_singleton_method(:get_torrent_status) { |*_| { 'name' => 'Unknown.Name', 'files' => [] } }
+    t_client.define_singleton_method(:resume_torrent) { |tids| resumed << tids }
+    closeness = Object.new
+    closeness.define_singleton_method(:getDistance) { |*_| 0.0 }
+    @app.define_singleton_method(:t_client) { t_client }
+    @app.define_singleton_method(:str_closeness) { closeness }
+
+    Cache.stub(:queue_state_get, ->(queue) { queue == 'deluge_torrents_added' ? added : {} }) do
+      Cache.stub(:queue_state_shift, ->(_) { added.shift }) do
+        Cache.stub(:queue_state_select, ->(_q, *_, &blk) { {} }) do
+          @service.process_added_torrents
+        end
+      end
+    end
+
+    assert_equal [['tid-orphan']], resumed, 'a torrent without matching options must be resumed'
+  end
+
+  # Regression: an empty status (torrent not visible yet) must put the tid back
+  # in the queue for a bounded number of attempts, not drop it.
+  def test_process_added_torrents_requeues_empty_status_with_bounded_retries
+    added = ['tid-not-yet']
+    requeued = []
+    t_client = Object.new
+    t_client.define_singleton_method(:get_torrent_status) { |*_| {} }
+    @app.define_singleton_method(:t_client) { t_client }
+
+    Cache.stub(:queue_state_get, ->(queue) { queue == 'deluge_torrents_added' ? added : {} }) do
+      Cache.stub(:queue_state_shift, ->(_) { added.shift }) do
+        Cache.stub(:queue_state_add_or_update, ->(_q, tid, *_) { requeued << tid; added << tid }) do
+          Cache.stub(:queue_state_select, ->(_q, *_, &_blk) { {} }) do
+            @service.process_added_torrents
+          end
+        end
+      end
+    end
+
+    assert_equal MediaLibrarian::Services::TorrentQueueService::ADDED_TORRENT_MAX_RETRIES, requeued.length,
+                 'the tid must be requeued exactly ADDED_TORRENT_MAX_RETRIES times, then given up'
+  end
+
   def test_process_download_request_updates_database_when_no_download
     request = MediaLibrarian::Services::TorrentDownloadRequest.new(
       torrent_name: 'test',
