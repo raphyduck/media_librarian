@@ -292,6 +292,89 @@ class TorrentQueueServiceTest < Minitest::Test
     assert_equal max, values[:download_attempts]
   end
 
+  # A dead Jackett link raised from get_torrent_file (404) used to abort the
+  # whole pending pass: the row never counted its attempt and the next rows
+  # were never processed.
+  def test_parse_pending_downloads_survives_torrent_fetch_exception
+    dead_row = { name: 'Dead Link', status: 2, tattributes: 'dead', identifiers: ['id'],
+                 identifier: 'dead-id', download_attempts: 0 }
+    live_row = { name: 'Live Link', status: 2, tattributes: 'live', identifiers: ['id'],
+                 identifier: 'live-id', download_attempts: 0 }
+    attributes = {
+      'dead' => { link: 'https://jackett.example/dl/c411/?file=dead', tracker: 'c411', magnet_link: '', files: [] },
+      'live' => { link: 'https://jackett.example/dl/c411/?file=live', tracker: 'c411', magnet_link: '', files: [] }
+    }
+
+    db = FakeDB.new
+    def db.get_rows(table, conditions = nil)
+      return @rows if table == 'torrents' && conditions == { status: 2 }
+
+      []
+    end
+    db.instance_variable_set(:@rows, [dead_row, live_row])
+
+    processed = []
+    fetched = []
+    Dir.mktmpdir do |tmp_dir|
+      app = FakeApp.new(db: db, temp_dir: tmp_dir)
+      service = MediaLibrarian::Services::TorrentQueueService.new(app: app, speaker: @speaker, client: FakeClient.new)
+      fetcher = lambda do |_tdid, url, *_rest, **_kw|
+        fetched << url
+        raise StandardError, 'Net::HTTPNotFound 404 for dead link' if url.include?('dead')
+
+        'live.torrent'
+      end
+
+      Cache.stub(:object_unpack, ->(value) { attributes.fetch(value) }) do
+        Cache.stub(:queue_state_add_or_update, nil) do
+          TorrentSearch.stub(:get_tracker_config, ->(*_) { { 'no_download' => '0' } }) do
+            TorrentSearch.stub(:get_torrent_file, fetcher) do
+              service.stub(:process_download_request, ->(request) { processed << request.torrent_name; true }) do
+                service.parse_pending_downloads
+              end
+            end
+          end
+        end
+      end
+    end
+
+    assert_equal ['https://jackett.example/dl/c411/?file=dead', 'https://jackett.example/dl/c411/?file=live'], fetched
+    assert_equal ['Live Link'], processed
+    dead_update = db.updated_rows.find { |_, _, conditions| conditions == { name: 'Dead Link' } }
+    refute_nil dead_update, 'the dead row must be counted, not silently skipped'
+    assert_equal 1, dead_update[1][:download_attempts]
+    refute dead_update[1].key?(:status), 'the row must stay pending after one failed attempt'
+  end
+
+  def test_parse_pending_downloads_fetch_exception_marks_failed_after_max_attempts
+    max = MediaLibrarian::Services::TorrentQueueService::MAX_DOWNLOAD_ATTEMPTS
+    row = { name: 'Dead Link', status: 2, tattributes: 'packed', identifiers: ['id'],
+            identifier: 'dead-id', download_attempts: max - 1 }
+    db = build_stuck_row_db(row)
+
+    Dir.mktmpdir do |tmp_dir|
+      app = FakeApp.new(db: db, temp_dir: tmp_dir)
+      service = MediaLibrarian::Services::TorrentQueueService.new(app: app, speaker: @speaker, client: FakeClient.new)
+      attributes = { link: 'https://jackett.example/dl/c411/?file=dead', tracker: 'c411', magnet_link: '', files: [] }
+
+      Cache.stub(:object_unpack, ->(_value) { attributes }) do
+        Cache.stub(:queue_state_add_or_update, nil) do
+          TorrentSearch.stub(:get_tracker_config, ->(*_) { { 'no_download' => '0' } }) do
+            TorrentSearch.stub(:get_torrent_file, ->(*_, **) { raise StandardError, '404 Not Found' }) do
+              service.parse_pending_downloads
+            end
+          end
+        end
+      end
+    end
+
+    assert_equal 1, db.updated_rows.length
+    _, values, conditions = db.updated_rows.first
+    assert_equal({ name: 'Dead Link' }, conditions)
+    assert_equal MediaLibrarian::Services::TorrentQueueService::FAILED_STATUS, values[:status]
+    assert_equal max, values[:download_attempts]
+  end
+
   def test_parse_pending_downloads_limits_items
     torrent_attributes = {
       link: '',
