@@ -231,6 +231,31 @@ class TorrentSearchTest < Minitest::Test
     assert_includes names, 'Other.Active', 'the active download itself is untouched'
   end
 
+  def test_promote_ready_downloads_drops_expired_siblings_while_best_still_waiting
+    iso = ->(t) { t.strftime('%Y-%m-%dT%H:%M:%SZ') }
+    now = Time.now
+    tf90 = { :timeframe_quality => 0, :timeframe_tracker => 0, :timeframe_size => 90 * 86_400 }
+    db = FakeTorrentsDb.new([
+      # bigger release, timeframe still running -> best, must keep waiting
+      { :name => 'It.Ends.2160p', :identifier => 'movieIt Ends (2026)2026', :status => 1,
+        :tattributes => tf90.merge(:added => iso.(now - 86_400), :size => 13 * 1024**3) },
+      # smaller release, timeframe elapsed -> can never be chosen, must be dropped
+      { :name => 'It.Ends.1080p.REPACK', :identifier => 'movieIt Ends (2026)2026', :status => 1,
+        :tattributes => tf90.merge(:added => iso.(now - 120 * 86_400), :size => 2 * 1024**3) }
+    ])
+    @environment.application.db = db
+
+    Cache.stub(:object_unpack, ->(v) { v }) do
+      TorrentSearch.promote_ready_downloads
+    end
+
+    names = db.rows.map { |r| r[:name] }
+    assert_includes names, 'It.Ends.2160p', 'best release still within its timeframe must stay'
+    refute_includes names, 'It.Ends.1080p.REPACK', 'expired sibling must be dropped while best still waits'
+    assert_equal 1, db.rows.find { |r| r[:name] == 'It.Ends.2160p' }[:status], 'best must not be promoted before its timeframe'
+    refute db.rows.any? { |r| r[:status] == 2 }, 'no row may be promoted to the download queue'
+  end
+
   def test_promote_ready_downloads_purges_pending_for_media_already_in_library
     iso = ->(t) { t.strftime('%Y-%m-%dT%H:%M:%SZ') }
     now = Time.now
