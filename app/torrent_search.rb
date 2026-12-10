@@ -56,6 +56,8 @@ class TorrentSearch
   # download are left alone; failed rows (status 6) are NOT considered active,
   # so a fresh pending release can replace them. Rows stale for more than
   # max_age_days are left for the existing pruning (Cache.torrent_get) to remove.
+  # While the preferred release still waits, the other releases whose own
+  # timeframe already expired are dropped as well.
   def self.promote_ready_downloads(max_age_days: 180)
     now = Time.now
     oldest = now - (max_age_days * 86_400)
@@ -88,9 +90,19 @@ class TorrentSearch
       end.compact
       next if ranked.empty?
       best = ranked.min_by { |c| [c[:total_tf], -c[:size]] }
-      # Only act on the media's preferred release; if it is still within its
-      # timeframe we keep waiting, and if it is long stale we leave it to pruning.
-      next if best[:wu] > now || best[:wu] < oldest
+      # While the preferred release still waits, drop the other releases whose own
+      # timeframe already expired: they can never be chosen for this media.
+      if best[:wu] > now
+        ranked.each do |candidate|
+          next if candidate[:row][:name].to_s == best[:row][:name].to_s
+          next if candidate[:wu] > now
+          app.speaker.speak_up("Removing expired pending torrent '#{candidate[:row][:name]}' superseded by '#{best[:row][:name]}'", 0)
+          app.db.delete_rows('torrents', {:name => candidate[:row][:name]})
+        end
+        next
+      end
+      # Only act on the media's preferred release; if it is long stale we leave it to pruning.
+      next if best[:wu] < oldest
       app.speaker.speak_up("Timeframe expired for '#{best[:row][:name]}', promoting it to the download queue", 0)
       app.db.update_rows('torrents', {:status => 2, :waiting_until => best[:wu].to_s}, {:name => best[:row][:name]})
       group.each do |r|
