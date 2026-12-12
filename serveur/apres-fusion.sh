@@ -7,6 +7,10 @@ set -u
 
 cd "$(dirname "$0")/.." || { echo "ERREUR : racine du clone introuvable" >&2; exit 1; }
 RACINE="$(pwd)"
+if [ "$RACINE" != "/home/raph/bin/media_librarian" ]; then
+  echo "clone inattendu ($RACINE) : démon non touché" >&2
+  exit 1
+fi
 
 # 1. Bundle et Gemfile
 if [ -x /home/raph/.rvm/wrappers/default/bundle ]; then
@@ -25,7 +29,7 @@ echo "bundle : $BUNDLE"
 MKV='/home/raph/media/Movies/Forbidden Fruits (2026)/Forbidden.Fruits.2026.1080p.web.x264.multi.vo.vf.mkv'
 if command -v mkvmerge >/dev/null 2>&1 && [ -f "$MKV" ]; then
   echo "test réel : $MKV"
-  SORTIE="$(env -u LC_ALL -u LANG MEDIA_LIBRARIAN_REAL_MKV="$MKV" "$BUNDLE" exec ruby -Itest test/video_utils_test.rb 2>&1)"
+  SORTIE="$(env -u LC_ALL -u LANG -u LC_CTYPE MEDIA_LIBRARIAN_REAL_MKV="$MKV" "$BUNDLE" exec ruby -Itest test/video_utils_test.rb 2>&1)"
   STATUT=$?
   printf '%s\n' "$SORTIE"
   if [ "$STATUT" -ne 0 ]; then
@@ -38,19 +42,23 @@ else
 fi
 
 # 3. Redémarrage gracieux du démon (sans LC_ALL hérité)
-"$BUNDLE" exec ruby librarian.rb daemon stop
-ATTENTE=0
-while pgrep -f "librarian.rb daemon start" >/dev/null 2>&1; do
-  if [ "$ATTENTE" -ge 180 ]; then
-    echo "ERREUR : démon encore actif après 180 s : pas de redémarrage (ne pas tuer)" >&2
-    exit 1
-  fi
-  sleep 3
-  ATTENTE=$((ATTENTE + 3))
-done
-echo "démon arrêté (attente ${ATTENTE} s)"
+if pgrep -f "librarian.rb daemon start" >/dev/null 2>&1; then
+  "$BUNDLE" exec ruby librarian.rb daemon stop
+  ATTENTE=0
+  while pgrep -f "librarian.rb daemon start" >/dev/null 2>&1; do
+    if [ "$ATTENTE" -ge 600 ]; then
+      echo "ERREUR : arrêt demandé mais pas terminé après 600 s : le démon va s'arrêter et NE sera PAS relancé ; relancer à la main (procédure socle-media-librarian, étape 3)" >&2
+      exit 1
+    fi
+    sleep 3
+    ATTENTE=$((ATTENTE + 3))
+  done
+  echo "démon arrêté (attente ${ATTENTE} s)"
+else
+  echo "démon absent, démarrage direct"
+fi
 
-nohup env -u LC_ALL -u LANG "$BUNDLE" exec ruby librarian.rb daemon start > /tmp/librarian_daemon_start.log 2>&1 &
+setsid nohup env -u LC_ALL -u LANG -u LC_CTYPE "$BUNDLE" exec ruby librarian.rb daemon start < /dev/null > /tmp/librarian_daemon_start.log 2>&1 &
 echo "démon relancé (journal de démarrage : /tmp/librarian_daemon_start.log)"
 
 # 4. Vérifications : HTTP 200 et journal d'erreurs d'une ligne au plus
