@@ -3,6 +3,9 @@
 require_relative 'test_helper'
 require_relative '../lib/video_utils'
 require_relative '../init/languages_translation' unless defined?(LANG_ADJUST)
+# IRRELEVANT_EXTENSIONS vient de init/global.rb, qui n'est pas chargé quand ce fichier tourne seul ;
+# file_remove_parents (via process_mkv) en a besoin. Gardée pour que la définition de la suite complète l'emporte.
+IRRELEVANT_EXTENSIONS = %w[srt nfo txt url] unless defined?(IRRELEVANT_EXTENSIONS)
 
 class VideoUtilsTest < Minitest::Test
   def setup
