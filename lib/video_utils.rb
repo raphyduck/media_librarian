@@ -6,6 +6,8 @@ require 'shellwords'
 require_relative 'mergerfs_io'
 
 class VideoUtils
+  MKVMERGE_ENV = { 'LC_ALL' => 'C.UTF-8', 'LANG' => 'C.UTF-8' }.freeze
+
   def self.convert_videos(path, dest_file, input_format, output_format)
     MediaLibrarian.app.speaker.speak_up(Utils.arguments_dump(binding)) if Env.debug?
     destination = dest_file.gsub(/(.*)\.[\w\d]{1,4}/, '\1' + ".#{output_format}")
@@ -46,6 +48,7 @@ class VideoUtils
       source_dir = File.dirname(path)
 
       track_map = mkv_audio_track_map(path)
+      return false if track_map.nil?
       if track_map.empty?
         MediaLibrarian.app.speaker.speak_up("No audio track found in #{path}, cannot set default original audio.")
         return false
@@ -139,6 +142,7 @@ class VideoUtils
         return false
       end
       post_tracks = mkv_audio_track_map(path)
+      return false if post_tracks.nil?
       if post_tracks.empty?
         MediaLibrarian.app.speaker.speak_up("Remux integrity check failed: no audio tracks found for #{path}. Backup kept for manual recovery.")
         return false
@@ -328,10 +332,18 @@ class VideoUtils
 
   def self.mkv_audio_track_map(path)
     return [] unless command_available?('mkvmerge')
-    stdout, status = Open3.capture2('mkvmerge', '-J', path)
-    return [] unless status.success?
+    stdout, status = Open3.capture2(MKVMERGE_ENV, 'mkvmerge', '-J', path)
+    unless status.success?
+      MediaLibrarian.app.speaker.speak_up("mkvmerge -J failed for #{path} (exit #{status.exitstatus}), cannot read audio tracks.")
+      return nil
+    end
 
-    tracks = JSON.parse(stdout).fetch('tracks', [])
+    tracks = begin
+      JSON.parse(stdout).fetch('tracks', [])
+    rescue JSON::ParserError => e
+      MediaLibrarian.app.speaker.speak_up("mkvmerge -J returned unreadable JSON for #{path} (#{stdout.bytesize} bytes received: #{e.message}), cannot read audio tracks.")
+      return nil
+    end
     audio_index = 0
     tracks.filter_map do |track|
       next unless track['type'] == 'audio'
@@ -356,8 +368,6 @@ class VideoUtils
         default: properties['default_track']
       }
     end
-  rescue JSON::ParserError
-    []
   end
 
   def self.process_mkv(path_source, tool:, args:, temp_dir: '/tmp', backup: true, timeout_s: nil, dry_run: false)
@@ -481,7 +491,7 @@ class VideoUtils
 
   def self.mkv_validate_local(path)
     if command_available?('mkvmerge')
-      _stdout, status = Open3.capture2('mkvmerge', '-J', path)
+      _stdout, status = Open3.capture2(MKVMERGE_ENV, 'mkvmerge', '-J', path)
       return status.success?
     end
     return false unless command_available?('mkvinfo')
