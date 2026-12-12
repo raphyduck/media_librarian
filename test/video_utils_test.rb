@@ -251,7 +251,88 @@ class VideoUtilsTest < Minitest::Test
     end
   end
 
+  def test_mkv_audio_track_map_passes_utf8_locale_to_mkvmerge
+    captured = nil
+    stdout = mkvmerge_json('Fruits Défendus (2026)', [['fre', true], ['eng', false]])
+    path = '/tmp/forbidden.mkv'
+
+    tracks = VideoUtils.stub(:command_available?, true) do
+      Open3.stub(:capture2, ->(*args) { captured = args; [stdout, fake_status(true)] }) do
+        VideoUtils.mkv_audio_track_map(path)
+      end
+    end
+
+    assert_equal [{ 'LC_ALL' => 'C.UTF-8', 'LANG' => 'C.UTF-8' }, 'mkvmerge', '-J', path], captured
+    assert_equal 2, tracks.size
+    assert_equal %w[fre eng], tracks.map { |track| track[:lang] }
+  end
+
+  def test_mkv_audio_track_map_reports_unreadable_json
+    stdout = '{"container":{"properties":{"title":"Fruits D'
+
+    tracks = VideoUtils.stub(:command_available?, true) do
+      Open3.stub(:capture2, ->(*_) { [stdout, fake_status(true)] }) do
+        VideoUtils.mkv_audio_track_map('/tmp/forbidden.mkv')
+      end
+    end
+
+    assert_nil tracks
+    messages = @speaker.messages.join("\n")
+    assert_includes messages, 'unreadable JSON'
+    assert_includes messages, "#{stdout.bytesize} bytes"
+    refute_match(/no audio track/i, messages)
+  end
+
+  def test_set_default_original_audio_reports_unreadable_json_distinctly
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'Forbidden.Fruits.2026.mkv')
+      File.write(path, 'mkv-payload')
+      ensure_temp_dir(dir)
+      stdout = '{"container":{"properties":{"title":"Fruits D'
+
+      result = VideoUtils.stub(:command_available?, true) do
+        VideoUtils.stub(:check_space_for_operation, ->(**_) { { success: true, message: '' } }) do
+          Open3.stub(:capture2, ->(*_) { [stdout, fake_status(true)] }) do
+            VideoUtils.set_default_original_audio!(path: path, target_lang: 'en')
+          end
+        end
+      end
+
+      refute result
+      messages = @speaker.messages.join("\n")
+      assert_includes messages, 'unreadable JSON'
+      refute_match(/No audio track found/, messages)
+    end
+  end
+
+  def test_mkv_validate_local_passes_utf8_locale
+    captured = nil
+
+    valid = VideoUtils.stub(:command_available?, true) do
+      Open3.stub(:capture2, ->(*args) { captured = args; ['', fake_status(true)] }) do
+        VideoUtils.mkv_validate_local('/tmp/out.mkv')
+      end
+    end
+
+    assert valid
+    assert_equal VideoUtils::MKVMERGE_ENV, captured.first
+  end
+
   private
+
+  def fake_status(success, exitstatus = success ? 0 : 1)
+    status = Object.new
+    status.define_singleton_method(:success?) { success }
+    status.define_singleton_method(:exitstatus) { exitstatus }
+    status
+  end
+
+  def mkvmerge_json(title, audio)
+    tracks = audio.each_with_index.map do |(lang, default), idx|
+      { id: idx + 1, type: 'audio', properties: { language: lang, default_track: default, track_name: '' } }
+    end
+    JSON.generate(container: { properties: { title: title } }, tracks: tracks)
+  end
 
   def ensure_temp_dir(dir)
     app = @environment.application
