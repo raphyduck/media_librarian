@@ -338,9 +338,10 @@ class VideoUtils
       return nil
     end
 
+    stdout = stdout.dup.force_encoding(Encoding::UTF_8)
     tracks = begin
       JSON.parse(stdout).fetch('tracks', [])
-    rescue JSON::ParserError => e
+    rescue JSON::ParserError, EncodingError => e
       MediaLibrarian.app.speaker.speak_up("mkvmerge -J returned unreadable JSON for #{path} (#{stdout.bytesize} bytes received: #{e.message}), cannot read audio tracks.")
       return nil
     end
