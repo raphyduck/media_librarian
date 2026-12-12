@@ -267,6 +267,60 @@ class VideoUtilsTest < Minitest::Test
     assert_equal %w[fre eng], tracks.map { |track| track[:lang] }
   end
 
+  def test_mkv_audio_track_map_reads_utf8_from_us_ascii_tagged_output
+    stdout = mkvmerge_json('Fruits Défendus (2026)', [['fre', false], ['eng', true]]).dup.force_encoding(Encoding::US_ASCII)
+    refute stdout.valid_encoding?
+
+    tracks = VideoUtils.stub(:command_available?, true) do
+      Open3.stub(:capture2, ->(*_) { [stdout, fake_status(true)] }) do
+        VideoUtils.mkv_audio_track_map('/tmp/forbidden.mkv')
+      end
+    end
+
+    assert_equal 2, tracks.size
+    assert_equal %w[fre eng], tracks.map { |track| track[:lang] }
+    assert_equal [false, true], tracks.map { |track| track[:default] }
+    refute_match(/unreadable JSON/, @speaker.messages.join("\n"))
+  end
+
+  def test_mkv_audio_track_map_reports_encoding_error_as_unreadable_json
+    stdout = mkvmerge_json('Fruits Défendus (2026)', [['fre', false], ['eng', true]])
+
+    tracks = VideoUtils.stub(:command_available?, true) do
+      Open3.stub(:capture2, ->(*_) { [stdout, fake_status(true)] }) do
+        JSON.stub(:parse, ->(*_) { raise Encoding::InvalidByteSequenceError, '"\xC3" on US-ASCII' }) do
+          VideoUtils.mkv_audio_track_map('/tmp/forbidden.mkv')
+        end
+      end
+    end
+
+    assert_nil tracks
+    messages = @speaker.messages.join("\n")
+    assert_includes messages, 'unreadable JSON'
+    assert_includes messages, "#{stdout.bytesize} bytes"
+    refute_match(/no audio track/i, messages)
+  end
+
+  def test_mkv_audio_track_map_real_file_under_posix_locale
+    real_mkv = ENV['MEDIA_LIBRARIAN_REAL_MKV'].to_s
+    skip 'MEDIA_LIBRARIAN_REAL_MKV absent' if real_mkv.empty? || !File.exist?(real_mkv)
+    skip 'mkvmerge introuvable' unless VideoUtils.command_available?('mkvmerge')
+
+    previous_external = Encoding.default_external
+    previous_verbose = $VERBOSE
+    begin
+      $VERBOSE = nil
+      Encoding.default_external = Encoding::US_ASCII
+      tracks = VideoUtils.mkv_audio_track_map(real_mkv)
+    ensure
+      Encoding.default_external = previous_external
+      $VERBOSE = previous_verbose
+    end
+
+    assert_equal %w[fre eng], tracks.map { |track| track[:lang] }
+    assert_equal [false, true], tracks.map { |track| track[:default] }
+  end
+
   def test_mkv_audio_track_map_reports_unreadable_json
     stdout = '{"container":{"properties":{"title":"Fruits D'
 
