@@ -3,6 +3,8 @@
 # Rejouable : ne fait ni git, ni kill, ni commande destructive. N'imprime aucun secret.
 # Ordre : résolution du bundle, test réel du correctif (locale POSIX), redémarrage
 # gracieux du démon, vérification HTTP et du journal d'erreurs.
+# Si la vérification échoue : diagnostic en lecture seule sur stderr (journal de
+# démarrage, journal d'erreurs, processus du démon, commit du clone), puis exit 1.
 set -u
 
 cd "$(dirname "$0")/.." || { echo "ERREUR : racine du clone introuvable" >&2; exit 1; }
@@ -96,4 +98,22 @@ if [ "$OK" -eq 1 ]; then
   exit 0
 fi
 echo "VÉRIFICATION ÉCHOUÉE : démon laissé démarré, à examiner" >&2
+
+# 5. Diagnostic en lecture seule (stderr) : n'arrête rien, n'écrit rien.
+echo "--- diagnostic : /tmp/librarian_daemon_start.log (200 dernières lignes) ---" >&2
+if [ -f /tmp/librarian_daemon_start.log ]; then
+  tail -n 200 /tmp/librarian_daemon_start.log >&2 || echo "(lecture impossible)" >&2
+else
+  echo "(absent)" >&2
+fi
+echo "--- diagnostic : journal d'erreurs (120 dernières lignes) ---" >&2
+if [ -f "$LOG_ERREURS" ]; then
+  tail -n 120 "$LOG_ERREURS" >&2 || echo "(lecture impossible)" >&2
+else
+  echo "(absent)" >&2
+fi
+echo "--- diagnostic : processus du démon ---" >&2
+pgrep -af "librarian.rb daemon" >&2 || echo "(aucun)" >&2
+echo "--- diagnostic : état du clone ---" >&2
+git -C "$RACINE" log -1 --oneline >&2 2>/dev/null || echo "(git indisponible)" >&2
 exit 1
