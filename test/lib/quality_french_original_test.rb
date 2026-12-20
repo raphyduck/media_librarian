@@ -3,6 +3,9 @@
 require_relative '../test_helper'
 
 require_relative '../../lib/quality'
+# lib/quality reads Q_SORT, LANGUAGES, SEP_CHARS and Metadata, which init/global.rb
+# defines once the app is booted; load it so this file runs on its own.
+require_relative '../../init/global'
 
 class QualityFrenchOriginalTest < Minitest::Test
   POLICY = {
@@ -37,7 +40,7 @@ class QualityFrenchOriginalTest < Minitest::Test
   end
 
   def test_parse_qualities_keeps_vo_for_naming
-    assert_includes Quality.parse_qualities(VFF, Quality::LANGUAGES, 'fr'), 'vo'
+    assert_includes Quality.parse_qualities(VFF, LANGUAGES, 'fr'), 'vo'
   end
 
   def test_vostfr_release_of_french_film_is_unchanged
