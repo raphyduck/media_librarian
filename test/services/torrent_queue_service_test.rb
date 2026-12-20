@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'tmpdir'
+require 'bencode'
+require 'digest'
 
 require_relative 'service_test_helper'
 require_relative '../../app/media_librarian/services'

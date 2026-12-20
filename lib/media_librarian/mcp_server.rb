@@ -606,7 +606,7 @@ module MediaLibrarian
              "Accès direct à n'importe quelle route de l'API REST du démon, pour ce qu'aucun outil dédié ne couvre. " \
              'Routes : /status, /jobs, /jobs/<id>, /commands, /template_commands, /logs, /restart, /stop, /update-stop, ' \
              '/calendar, /calendar/search, /calendar/import, /calendar/refresh, /collection, /watchlist, ' \
-             '/watchlist/import-csv (csv_content, replace, async), /torrents/pending, /torrents/validate, /torrents/delete, ' \
+             '/watchlist/import-csv (csv_content, replace, async), /torrents/pending, /torrents/validate, /torrents/requeue (name), /torrents/delete, ' \
              '/config, /config/reload, /api-config, /api-config/reload, /scheduler, /scheduler/reload, /templates, ' \
              '/templates/<fichier>.yml, /trackers, /trackers/<fichier>.yml, /trackers/info, /music/search (query, quality), ' \
              '/music/download, /music/import-csv, /music/organize. Écrire un fichier (PUT {"content": ...}), /stop et ' \

@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 # Torrent queue HTTP endpoints for the daemon control server: list pending,
-# validate, and delete, plus their snapshot/format/identifier helpers. Every
+# validate, requeue (failed or abandoned rows), and delete, plus their
+# snapshot/format/identifier helpers. Every
 # operation acts on the 'torrents' database table only — never on media files.
 # Reopens Daemon's singleton class so these methods stay byte-for-byte
 # identical to their prior inline definitions; extracted purely to shrink
@@ -32,6 +33,26 @@ class Daemon
       return error_response(res, status: 500, message: 'Impossible de valider le torrent') unless updated.to_i.positive?
 
       json_response(res, body: { 'status' => 'validated', 'identifier' => torrent[:identifier] || torrent[:name] })
+    rescue StandardError => e
+      error_response(res, status: 500, message: e.message)
+    end
+
+    # Remet en file une ligne en échec (statut -1) ou abandonnée (statut 6) :
+    # statut 2, compteur d'essais remis à zéro, torrent_id effacé pour que le
+    # prochain passage recalcule l'identifiant sans se heurter à sa propre ligne.
+    def handle_requeue_torrent_request(req, res)
+      return method_not_allowed(res, 'POST') unless req.request_method == 'POST'
+
+      name = parse_payload(req)['name'].to_s.strip
+      return error_response(res, status: 400, message: 'Nom de torrent manquant') if name.empty?
+
+      rows = app.db.get_rows('torrents', { name: name, status: [-1, 6] })
+      return error_response(res, status: 404, message: 'Torrent introuvable ou non relançable') if rows.empty?
+
+      updated = app.db.update_rows('torrents', { status: 2, download_attempts: 0, torrent_id: nil }, { name: name, status: [-1, 6] })
+      return error_response(res, status: 500, message: 'Impossible de remettre le torrent en file') unless updated.to_i.positive?
+
+      json_response(res, body: { 'status' => 'requeued', 'name' => name })
     rescue StandardError => e
       error_response(res, status: 500, message: e.message)
     end

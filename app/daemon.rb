@@ -1040,6 +1040,7 @@ class Daemon
         '/collection' => method(:handle_collection_request),
         '/torrents/pending' => method(:handle_pending_torrents_request),
         '/torrents/validate' => method(:handle_validate_torrent_request),
+        '/torrents/requeue' => method(:handle_requeue_torrent_request),
         '/torrents/delete' => method(:handle_delete_torrent_request),
         '/logs' => method(:handle_logs_request),
         '/config' => method(:handle_config_request),
