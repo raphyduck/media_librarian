@@ -78,6 +78,7 @@ class Quality
     Q_SORT.each do |t|
       file_q = parse_qualities(filename, quality_table(t), language, category)[0].to_s
       file_q = parse_qualities((assume_quality.to_s), quality_table(t), language, category)[0].to_s if file_q.empty?
+      file_q = effective_language_quality(file_q, language) if t == 'LANGUAGES'
       if qualities_compare(qualities['min_quality'], t, file_q, '<', "'#{filename}' is of lower quality than the minimum required, removing from list")
         return timeframe, false
       end
@@ -93,6 +94,14 @@ class Quality
   rescue => e
     MediaLibrarian.app.speaker.tell_error(e, Utils.arguments_dump(binding))
     return '', false
+  end
+
+  # A French original film released in French (VFF, VOF, TRUEFRENCH, FRENCH,
+  # VF, VFQ) is normalised to 'vo' by parse_qualities; for such a film that
+  # is its original version, so it is judged as MULTI. Other languages and
+  # VOSTFR are untouched.
+  def self.effective_language_quality(file_q, language)
+    file_q.to_s == 'vo' && language.to_s == 'fr' ? 'multi' : file_q.to_s
   end
 
   def self.identify_proper(filename)
@@ -231,7 +240,7 @@ class Quality
       q_timeframe, accept = filter_quality(f[:name], qualities, language, f[:assume_quality], category)
       if accept
         timeframe_waiting = Utils.timeperiod_to_sec(q_timeframe).to_i
-        sorted << [f[:name], qs['resolutions'], qs['sources'], qs['codecs'], qs['audio'], qs['proper'], qs['languages'], qs['cut'],
+        sorted << [f[:name], qs['resolutions'], qs['sources'], qs['codecs'], qs['audio'], qs['proper'], effective_language_quality(qs['languages'], language), qs['cut'],
                    (f[:timeframe_tracker].to_i + f[:timeframe_size].to_i + timeframe_waiting)]
         r << f.merge({:timeframe_quality => Utils.timeperiod_to_sec(q_timeframe).to_i})
       end
