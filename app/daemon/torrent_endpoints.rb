@@ -40,16 +40,19 @@ class Daemon
     # Remet en file une ligne en échec (statut -1) ou abandonnée (statut 6) :
     # statut 2, compteur d'essais remis à zéro, torrent_id effacé pour que le
     # prochain passage recalcule l'identifiant sans se heurter à sa propre ligne.
+    # Statuts relançables : échec (-1) et abandon (Cache::TORRENT_FAILED_STATUS).
+    REQUEUABLE_STATUSES = [-1, Cache::TORRENT_FAILED_STATUS].freeze
+
     def handle_requeue_torrent_request(req, res)
       return method_not_allowed(res, 'POST') unless req.request_method == 'POST'
 
       name = parse_payload(req)['name'].to_s.strip
       return error_response(res, status: 400, message: 'Nom de torrent manquant') if name.empty?
 
-      rows = app.db.get_rows('torrents', { name: name, status: [-1, 6] })
+      rows = app.db.get_rows('torrents', { name: name, status: REQUEUABLE_STATUSES })
       return error_response(res, status: 404, message: 'Torrent introuvable ou non relançable') if rows.empty?
 
-      updated = app.db.update_rows('torrents', { status: 2, download_attempts: 0, torrent_id: nil }, { name: name, status: [-1, 6] })
+      updated = app.db.update_rows('torrents', { status: 2, download_attempts: 0, torrent_id: nil }, { name: name, status: REQUEUABLE_STATUSES })
       return error_response(res, status: 500, message: 'Impossible de remettre le torrent en file') unless updated.to_i.positive?
 
       json_response(res, body: { 'status' => 'requeued', 'name' => name })

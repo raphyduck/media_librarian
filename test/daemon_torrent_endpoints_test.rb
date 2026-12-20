@@ -24,10 +24,10 @@ class DaemonTorrentEndpointsTest < Minitest::Test
     @environment.cleanup if @environment
   end
 
-  def insert_row(name, status:, torrent_id: 'abc', download_attempts: 3)
+  def insert_row(name, status:, torrent_id: 'abc', download_attempts: 3, identifier: name)
     @db.insert_row('torrents', {
       name: name, status: status, torrent_id: torrent_id,
-      download_attempts: download_attempts, identifier: name
+      download_attempts: download_attempts, identifier: identifier
     })
   end
 
@@ -62,6 +62,21 @@ class DaemonTorrentEndpointsTest < Minitest::Test
 
     assert_equal 200, response.status
     assert_equal 2, row_for('Abandoned')[:status].to_i
+  end
+
+  def test_requeue_only_touches_the_named_row_sharing_an_identifier
+    # torrent_id est unique en base (idx_torrents_torrent_id) : A porte un autre id.
+    insert_row('Release.A', status: -1, torrent_id: 'def', identifier: 'same-id')
+    insert_row('Release.B', status: -1, torrent_id: 'abc', identifier: 'same-id')
+
+    response = requeue({ name: 'Release.A' })
+
+    assert_equal 200, response.status
+    assert_equal 2, row_for('Release.A')[:status].to_i
+    other = row_for('Release.B')
+    assert_equal(-1, other[:status].to_i)
+    assert_equal 'abc', other[:torrent_id]
+    assert_equal 3, other[:download_attempts].to_i
   end
 
   def test_requeue_requires_name
