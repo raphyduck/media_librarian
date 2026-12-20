@@ -224,6 +224,47 @@ class MovieTest < Minitest::Test
     end
   end
 
+  def test_french_title_search_finds_the_english_titled_film_through_translations
+    ensure_tmdb_stubs
+
+    the_dink = {
+      'id' => 1_299_001,
+      'imdb_id' => 'tt33499146',
+      'title' => 'The Dink',
+      'original_title' => 'The Dink',
+      'original_language' => 'en',
+      'release_date' => '2026-03-01',
+      'translations' => {
+        'translations' => [
+          { 'iso_639_1' => 'fr', 'data' => { 'title' => 'Les Fous du Pickleball' } },
+          { 'iso_639_1' => 'de', 'data' => { 'title' => 'Die Pickleball-Verrückten' } }
+        ]
+      }
+    }
+
+    app = @environment.application
+    settings = app.config.merge('preferred_languages' => %w[fr en])
+    app.stub(:config, settings) do
+      without_cache do
+        Tmdb::Movie.stub(:detail, ->(*, **) { the_dink }) do
+          TraktAgent.stub(:movie__summary, ->(*) { nil }) do
+            movie = Movie.movie_get({ 'tmdb' => 1_299_001 }, app: app).last
+            assert_includes movie.alt_titles, 'Les Fous du Pickleball (2026)'
+            refute_includes movie.alt_titles, 'Die Pickleball-Verrückten (2026)',
+                            'a language outside preferred_languages must not be used'
+            assert_equal 'tt33499146', movie.ids['imdb']
+          end
+        end
+      end
+    end
+  end
+
+  def test_translations_survive_object_pack_as_a_hash
+    packed = Cache.object_pack({ 'translations' => { 'translations' => [{ 'iso_639_1' => 'fr', 'data' => { 'title' => 'Les Fous du Pickleball' } }] } }, 1)
+
+    assert_equal 'Les Fous du Pickleball', packed.dig('translations', 'translations', 0, 'data', 'title')
+  end
+
   def test_movie_keeps_a_blank_imdb_id_out_of_its_ids
     movie = Movie.new({ 'title' => 'Blank', 'release_date' => '2020-01-01',
                         'ids' => { 'imdb' => '', 'tmdb' => '4242' } },
