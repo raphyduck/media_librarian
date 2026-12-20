@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'bigdecimal'
+require 'date'
+require 'json'
 require 'test_helper'
 require 'time'
 require 'timeout'
@@ -9,6 +12,25 @@ require_relative '../../app/languages'
 require_relative '../../init/languages_translation' unless defined?(LANG_ADJUST)
 require_relative '../../lib/metadata'
 require_relative '../../lib/trakt_agent'
+# The test support stubs Cache with an identity object_pack; the lookup path needs
+# the real one (Movie -> Hash). Load it the way cache_object_pack_test.rb does.
+unless defined?(RealCache)
+  cache_stub = Object.const_get(:Cache) if Object.const_defined?(:Cache)
+  Object.send(:remove_const, :Cache) if Object.const_defined?(:Cache)
+  load File.expand_path('../../lib/cache.rb', __dir__)
+  RealCache = Cache
+  Object.send(:remove_const, :Cache)
+  Object.const_set(:Cache, cache_stub) if cache_stub
+end
+# Metadata.match_titles and media_chose read these from init; define them as the
+# other metadata tests do, or the lookup block raises NameError and swallows it.
+{
+  SPACE_SUBSTITUTE: '\\. _\\-',
+  VALID_VIDEO_EXT: '(.*)\\.(mkv)$',
+  BASIC_EP_MATCH: '((s|S)\\d{1,3}[exEX]\\d{1,4})'
+}.each do |const, value|
+  Object.const_set(const, value) unless Object.const_defined?(const)
+end
 
 class MovieTest < Minitest::Test
   unless Numeric.method_defined?(:years)
@@ -245,7 +267,7 @@ class MovieTest < Minitest::Test
     }
 
     app = @environment.application
-    settings = app.config.merge('preferred_languages' => %w[fr en])
+    settings = app.config.merge('preferred_languages' => 'fr en')
     app.stub(:config, settings) do
       without_cache do
         Tmdb::Movie.stub(:detail, ->(*, **) { the_dink }) do
@@ -261,8 +283,48 @@ class MovieTest < Minitest::Test
     end
   end
 
+  # The real path of the bug: media_librarian searches by name (tmdb_search, then
+  # media_chose). A French folder name must reach the English-titled film by the
+  # tmdb id that movie_get resolves, not only through movie_get called on its own.
+  def test_movie_search_by_french_title_resolves_the_english_titled_film
+    ensure_tmdb_search_stub
+    ensure_tmdb_stubs
+    the_dink = {
+      'id' => 1_299_001,
+      'imdb_id' => 'tt33499146',
+      'title' => 'The Dink',
+      'original_title' => 'The Dink',
+      'original_language' => 'en',
+      'release_date' => '2026-03-01',
+      'translations' => {
+        'translations' => [
+          { 'iso_639_1' => 'fr', 'data' => { 'title' => 'Les Fous du Pickleball' } }
+        ]
+      }
+    }
+    search_hit = { 'id' => 1_299_001, 'title' => 'The Dink', 'release_date' => '2026-03-01' }
+
+    app = @environment.application
+    settings = app.config.merge('preferred_languages' => 'fr en')
+    app.stub(:config, settings) do
+      without_cache do
+        Cache.stub(:object_pack, ->(value, *args) { RealCache.object_pack(value, *args) }) do
+        Movie.stub(:tmdb_search, ->(*) { [search_hit] }) do
+          # TraktAgent has no search_movies here (lib/trakt_agent.rb does not define
+          # it), so media_lookup skips that provider: only TMDB answers.
+          Tmdb::Movie.stub(:detail, ->(*, **) { the_dink }) do
+            movie = Movie.movie_search('Les.Fous.du.Pickleball.2026', 1, '', {}, app: app).last
+            # object_pack turns ids into strings, as the real lookup path does.
+            assert_equal '1299001', movie.ids['tmdb'].to_s
+          end
+        end
+        end
+      end
+    end
+  end
+
   def test_translations_survive_object_pack_as_a_hash
-    packed = Cache.object_pack({ 'translations' => { 'translations' => [{ 'iso_639_1' => 'fr', 'data' => { 'title' => 'Les Fous du Pickleball' } }] } }, 1)
+    packed = RealCache.object_pack({ 'translations' => { 'translations' => [{ 'iso_639_1' => 'fr', 'data' => { 'title' => 'Les Fous du Pickleball' } }] } }, 1)
 
     assert_equal 'Les Fous du Pickleball', packed.dig('translations', 'translations', 0, 'data', 'title')
   end

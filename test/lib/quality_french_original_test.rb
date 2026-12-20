@@ -27,10 +27,10 @@ class QualityFrenchOriginalTest < Minitest::Test
     end
   end
 
-  def test_vff_release_of_non_french_film_keeps_timeframe
-    timeframe, accept = Quality.filter_quality(VFF, POLICY, 'en')
-    assert accept
-    assert_equal '180 days', timeframe
+  # Master already refuses a VFF of a non-French film: 'vff' sits behind 'vostfr' in
+  # LANGUAGES, and min_quality contains 'vostfr', so the release is not accepted.
+  def test_vff_release_of_non_french_film_is_unchanged
+    assert_equal ['', false], Quality.filter_quality(VFF, POLICY, 'en')
   end
 
   def test_multi_release_of_english_film_is_not_delayed
@@ -49,13 +49,17 @@ class QualityFrenchOriginalTest < Minitest::Test
     assert_equal '180 days', timeframe
   end
 
-  def test_sort_media_files_ranks_vff_of_french_film_with_multi
+  # A VFF in 2160p against a MULTI in 1080p, same source and codec: on master the
+  # VFF's 180-day timeframe pushed it behind the MULTI; the branch ranks it first.
+  def test_sort_media_files_ranks_vff_2160p_of_french_film_before_multi_1080p
+    vff_2160p = VFF
+    multi_1080p = 'Chasse.Gardee.2023.MULTI.1080p.WEB.AC3.5.1.H265-Slay3R.mkv'
     files = [
-      { name: VFF, type: 'file' },
-      { name: VFF.sub('VFF', 'MULTI'), type: 'file' }
+      { name: multi_1080p, type: 'file' },
+      { name: vff_2160p, type: 'file' }
     ]
     sorted = Quality.sort_media_files(files, POLICY, 'fr')
     assert_equal 2, sorted.size
-    assert_equal 'MULTI', sorted.first[:name].split('.')[3], 'MULTI must rank first'
+    assert_equal vff_2160p, sorted.first[:name], 'VFF 2160p must rank before MULTI 1080p'
   end
 end

@@ -69,7 +69,8 @@ class Movie
     translations = opts.dig('translations', 'translations')
     return [] unless translations.is_a?(Array)
 
-    wanted = Array(app.config['preferred_languages']).map(&:to_s)
+    # Same reading as Languages.sort_languages: the setting is a string ('fr en').
+    wanted = Array(app.config['preferred_languages']).flat_map { |l| l.to_s.split(' ') }
     translations.filter_map do |translation|
       next unless translation.is_a?(Hash) && wanted.include?(translation['iso_639_1'].to_s)
 
