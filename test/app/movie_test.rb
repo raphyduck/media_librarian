@@ -5,6 +5,8 @@ require 'time'
 require 'timeout'
 require_relative '../../app/movie'
 require_relative '../../app/languages'
+# Languages#get_code reads LANG_ADJUST, defined in init/languages_translation.rb.
+require_relative '../../init/languages_translation' unless defined?(LANG_ADJUST)
 require_relative '../../lib/metadata'
 require_relative '../../lib/trakt_agent'
 
