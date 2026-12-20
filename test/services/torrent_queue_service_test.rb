@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'tmpdir'
+require 'bencode'
+require 'digest'
 
 require_relative 'service_test_helper'
 require_relative '../../app/media_librarian/services'
@@ -32,12 +34,15 @@ class TorrentQueueServiceTest < Minitest::Test
   class FakeDB
     attr_reader :updated_rows
 
-    def initialize
+    def initialize(rows_by_torrent_id: {})
       @updated_rows = []
+      @rows_by_torrent_id = rows_by_torrent_id
     end
 
-    def get_rows(*_args)
-      []
+    def get_rows(table, conditions = {})
+      return [] unless table == 'torrents' && conditions.key?(:torrent_id)
+
+      Array(@rows_by_torrent_id[conditions[:torrent_id]])
     end
 
     def update_rows(*args)
@@ -199,6 +204,72 @@ class TorrentQueueServiceTest < Minitest::Test
     assert_empty added, 'download_file must not be called when the torrent is already in the client'
     assert(@db.updated_rows.any? { |(table, values, _c)| table == 'torrents' && values[:status] == 3 },
            'the row must be reconciled to status 3')
+  ensure
+    File.delete(path) if path && File.exist?(path)
+  end
+
+  def write_minimal_torrent(name)
+    path = File.join(Dir.tmpdir, "#{name}_#{Process.pid}.torrent")
+    File.binwrite(path, "d4:infod4:name#{name.bytesize}:#{name}ee")
+    path
+  end
+
+  def sha1_of_info(path)
+    Digest::SHA1.hexdigest(BEncode.load(File.binread(path), { ignore_trailing_junk: 1 }).dig('info').bencode)
+  end
+
+  def run_request_with_rows(name, rows_by_torrent_id, path)
+    db = FakeDB.new(rows_by_torrent_id: rows_by_torrent_id)
+    app = FakeApp.new(db: db)
+    t_client = Object.new
+    def t_client.get_torrent_status(*)
+      {}
+    end
+    app.define_singleton_method(:t_client) { t_client }
+    client = FakeClient.new
+    added = []
+    deleted = []
+    client.define_singleton_method(:download_file) { |*args| added << args }
+    client.define_singleton_method(:delete_torrent) { |*args| deleted << args }
+    service = MediaLibrarian::Services::TorrentQueueService.new(app: app, speaker: @speaker, client: client)
+    request = MediaLibrarian::Services::TorrentDownloadRequest.new(
+      torrent_name: name, torrent_type: 1, path: path,
+      options: {}, tracker: 't', nodl: 0, queue_file_handling: {}
+    )
+    result = nil
+    Cache.stub(:queue_state_add_or_update, nil) do
+      Cache.stub(:queue_state_remove, nil) do
+        result = service.process_download_request(request)
+      end
+    end
+    [result, added, deleted, db]
+  end
+
+  def test_process_download_request_does_not_block_on_its_own_torrent_id
+    path = write_minimal_torrent('self')
+    hash = sha1_of_info(path)
+    rows = { hash => [{ name: 'self', torrent_id: hash, status: -1 }] }
+
+    result, added, deleted, db = run_request_with_rows('self', rows, path)
+
+    assert result
+    assert_equal 1, added.length, 'the row must be added to the client, not treated as a duplicate of itself'
+    assert_empty deleted, 'delete_torrent must not run when the only row holding the torrent_id is this one'
+    assert(db.updated_rows.any? { |(table, values, conditions)| table == 'torrents' && values[:status] == 3 && values[:torrent_id] == hash && conditions == { name: 'self' } })
+  ensure
+    File.delete(path) if path && File.exist?(path)
+  end
+
+  def test_process_download_request_blocks_on_another_rows_torrent_id
+    path = write_minimal_torrent('self')
+    hash = sha1_of_info(path)
+    rows = { hash => [{ name: 'other', torrent_id: hash, status: 3 }] }
+
+    result, added, deleted, _db = run_request_with_rows('self', rows, path)
+
+    assert result
+    assert_empty added, 'download_file must not run when another row already holds this torrent_id'
+    assert_equal [['self', 0, 1]], deleted
   ensure
     File.delete(path) if path && File.exist?(path)
   end

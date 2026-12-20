@@ -40,6 +40,7 @@ Générer un jeton : `ruby -rsecurerandom -e 'puts SecureRandom.hex(32)'`. Ne ja
 | `liste_interets_retirer` | retire un titre | `DELETE /watchlist` |
 | `collection` | collection locale paginée | `GET /collection` |
 | `torrents_en_attente` / `torrent_valider` / `torrent_supprimer` | file des torrents trouvés | `/torrents/*` |
+| `appeler_api` (route `/torrents/requeue`, corps `{"name": …}`) | remet en file un torrent en échec (-1) ou abandonné (6) | `POST /torrents/requeue` |
 | `configuration_lire` | `conf.yml`, `api.yml`, planificateur (secrets masqués) | `GET /config`, … |
 | `appeler_api` | toute autre route (musique, modèles, trackers, écriture de configuration…) | toutes |
 

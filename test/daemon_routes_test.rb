@@ -7,7 +7,7 @@ class DaemonRoutesTest < Minitest::Test
   EXPECTED_AUTHENTICATED_PATHS = %w[
     /jobs /commands /template_commands /status /stop /restart /update-stop
     /calendar /calendar/import /calendar/search /calendar/refresh /collection
-    /torrents/pending /torrents/validate /torrents/delete /logs
+    /torrents/pending /torrents/validate /torrents/requeue /torrents/delete /logs
     /config /config/reload /api-config /api-config/reload
     /templates /scheduler /scheduler/reload /trackers /trackers/info
     /watchlist /watchlist/import-csv
