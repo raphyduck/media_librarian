@@ -184,7 +184,7 @@ module SimpleConfigMan
   module_function
 
   DEFAULT_SETTINGS = {
-    'preferred_languages' => ['en'],
+    'preferred_languages' => 'en',
     'daemon' => {
       'workers_pool_size' => 2,
       'queue_slots' => 2
