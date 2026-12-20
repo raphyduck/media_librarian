@@ -62,11 +62,28 @@ class Movie
       result[key.to_s] = value.is_a?(Hash) ? normalize_opts(value) : value
     end
   end
+  # Titles TMDB gives in the languages the app is configured for (translations
+  # block of the detail response). Only preferred_languages count: matching a
+  # title in any language would let a homonym in another language through.
+  def translated_titles(opts)
+    translations = opts.dig('translations', 'translations')
+    return [] unless translations.is_a?(Array)
+
+    # Same reading as Languages.sort_languages: the setting is a string ('fr en').
+    wanted = Array(app.config['preferred_languages']).flat_map { |l| l.to_s.split(' ') }
+    translations.filter_map do |translation|
+      next unless translation.is_a?(Hash) && wanted.include?(translation['iso_639_1'].to_s)
+
+      title = translation.dig('data', 'title').to_s.strip
+      title unless title.empty?
+    end
+  end
+
   def extract_value(key, opts)
     result = nil
     case key
     when 'alt_titles'
-      raw_titles = [opts['original_title'], opts['title']].compact
+      raw_titles = [opts['original_title'], opts['title']].compact + translated_titles(opts)
       result = raw_titles.map do |title|
         release_year = Metadata.identify_release_year(title).to_i
         release_year != year ? "#{title} (#{year})" : title
@@ -210,7 +227,10 @@ class Movie
         # TMDB first keeps the original title (Trakt only carries the English
         # one), which torrent searches rely on.
         tmdb_id = ids['tmdb'].to_s != '' ? ids['tmdb'] : ids['imdb']
-        tmdb_movie = lookup_with_timeout(app, 'tmdb') { Tmdb::Movie.detail(tmdb_id) }
+        # One TMDB request carries the external ids (imdb backfill below) and the
+        # translations (French titles for alt_titles): a movie is searched by its
+        # French title too, see extract_value('alt_titles').
+        tmdb_movie = lookup_with_timeout(app, 'tmdb') { Tmdb::Movie.detail(tmdb_id, append_to_response: 'external_ids,translations') }
         tmdb_movie = tmdb_movie && Cache.object_pack(tmdb_movie, 1)
         if tmdb_movie && tmdb_movie['title'].to_s != ''
           movie = tmdb_movie
@@ -229,7 +249,11 @@ class Movie
       # external_ids adds the missing id without changing which film was
       # picked — and leaves the id absent when TMDB genuinely knows of none.
       if ids['imdb'].to_s.strip.empty? && ids['tmdb'].to_s != ''
-        tmdb_ids = lookup_with_timeout(app, 'tmdb') { Tmdb::Movie.detail(ids['tmdb'], append_to_response: 'external_ids') }
+        tmdb_ids = if movie.is_a?(Hash) && movie['external_ids'].is_a?(Hash)
+                     movie
+                   else
+                     lookup_with_timeout(app, 'tmdb') { Tmdb::Movie.detail(ids['tmdb'], append_to_response: 'external_ids') }
+                   end
         # The top-level imdb_id is the blank that sent us here, so it must not
         # shadow the external_ids block that actually carries the answer.
         imdb_id = tmdb_ids && [tmdb_ids['imdb_id'], tmdb_ids.dig('external_ids', 'imdb_id')]
