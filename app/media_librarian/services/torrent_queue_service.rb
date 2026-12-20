@@ -236,10 +236,15 @@ module MediaLibrarian
           meta_id = Time.now.to_f
         end
         if request.nodl.zero?
-          if !app.db.get_rows('torrents', { torrent_id: meta_id }).empty? && meta_id.to_s != ''
-            speaker.speak_up "Torrent with TID '#{meta_id}' already exists, nothing to do" if Env.debug?
-            client.delete_torrent(request.torrent_name, 0, 1)
-            return true
+          if meta_id.to_s != ''
+            # Only another row holding this torrent_id is a duplicate: the row being
+            # processed may carry it from an earlier attempt and must not block itself.
+            duplicate = app.db.get_rows('torrents', { torrent_id: meta_id }).find { |row| row[:name].to_s != request.torrent_name.to_s }
+            if duplicate
+              speaker.speak_up "Torrent with TID '#{meta_id}' already exists (row '#{duplicate[:name]}'), nothing to do" if Env.debug?
+              client.delete_torrent(request.torrent_name, 0, 1)
+              return true
+            end
           end
           # The torrent may already be in the client from a previous, half-recorded
           # attempt (added to Deluge but its row never reached status 3). Re-adding
