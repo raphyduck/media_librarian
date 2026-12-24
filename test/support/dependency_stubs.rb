@@ -253,6 +253,10 @@ end
 
 unless defined?(Cache)
   class Cache
+    # Mirrors lib/cache.rb:15: the real constant is only loaded by a real
+    # Application (Zeitwerk) or app/daemon.rb, neither of which this harness loads.
+    TORRENT_FAILED_STATUS = 6
+
     class << self
       def queue_state_add_or_update(*)
         # no-op in tests
@@ -274,6 +278,30 @@ unless defined?(Cache)
         value
       end
     end
+  end
+end
+
+# Same units and semantics as Application#setup_dependencies (application.rb:139-158),
+# which only a real Application runs. Without them, `timeout.to_i.days` raises
+# NoMethodError when the file is run alone.
+Numeric.class_eval do
+  time_units = {
+    second: 1,
+    minute: 60,
+    hour: 3_600,
+    day: 86_400,
+    week: 604_800,
+    month: 2_592_000,
+    year: 31_536_000
+  }
+
+  time_units.each do |unit, multiplier|
+    define_method(unit) do
+      self * multiplier
+    end unless method_defined?(unit)
+
+    plural = "#{unit}s".to_sym
+    alias_method plural, unit unless method_defined?(plural)
   end
 end
 

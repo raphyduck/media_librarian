@@ -16,9 +16,13 @@ class TorrentSearchTest < Minitest::Test
   end
 
   def teardown
+    # Read before cleanup: production code swallows errors with `rescue => e;
+    # tell_error`, so a test could pass while asserting nothing. Surface them.
+    swallowed = @environment&.application&.speaker&.messages.to_a.select { |m| m.is_a?(Array) && m.first == :error }
     remove_app_reference(TorrentSearch)
     MediaLibrarian.application = nil
     @environment.cleanup if @environment
+    assert_empty swallowed, 'erreur avalée : ' + swallowed.map { |_, e, _ctx| e.is_a?(Exception) ? "#{e.class}: #{e.message}" : e.to_s }.join(' | ')
   end
 
   def with_identity_real_title
