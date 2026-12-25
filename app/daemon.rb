@@ -1644,21 +1644,19 @@ class Daemon
     end
 
     def calendar_start_date(query)
-      explicit = parse_calendar_time(query['start_date'])
+      explicit = parse_calendar_date(query['start_date'])
       return explicit if explicit
 
       window = calendar_window_length(query)
       offset = query.fetch('offset', 0).to_i
-      base = Time.now.utc
-      Time.utc(base.year, base.month, base.day) + offset * window * 86_400
+      Time.now.to_date + offset * window
     end
 
     def calendar_end_date(query)
-      explicit = parse_calendar_time(query['end_date'])
+      explicit = parse_calendar_date(query['end_date'])
       return explicit if explicit
 
-      start_date = calendar_start_date(query)
-      start_date + (calendar_window_length(query) - 1) * 86_400
+      calendar_start_date(query) + (calendar_window_length(query) - 1)
     end
 
     def calendar_repository
@@ -1670,10 +1668,10 @@ class Daemon
       window.positive? ? window : 7
     end
 
-    def parse_calendar_time(value)
+    def parse_calendar_date(value)
       return if value.nil? || value.to_s.strip.empty?
 
-      Time.parse(value.to_s)
+      Date.parse(value.to_s)
     rescue ArgumentError
       nil
     end

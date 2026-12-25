@@ -19,6 +19,16 @@ class CalendarEntriesRepository
     paginate_entries(sorted, filters[:page], filters[:per_page])
   end
 
+  # Contrat de sortie : release_date est une date civile « AAAA-MM-JJ » ;
+  # created_at et updated_at sont des instants ISO 8601 en UTC (suffixe Z).
+  def serialize(entry)
+    entry.merge(
+      release_date: entry[:release_date]&.iso8601,
+      created_at: entry[:created_at]&.getutc&.iso8601,
+      updated_at: entry[:updated_at]&.getutc&.iso8601
+    )
+  end
+
   def search(title:, year: nil, type: nil)
     return [] if title.to_s.strip.empty?
 
@@ -51,8 +61,8 @@ class CalendarEntriesRepository
   def apply_filters(entries, filters)
     title_filter = filters[:title].to_s.strip
     has_title_filter = !title_filter.empty?
-    start_date = has_title_filter ? nil : parse_time(filters[:start_date])
-    end_date = has_title_filter ? nil : parse_time(filters[:end_date])
+    start_date = has_title_filter ? nil : parse_date(filters[:start_date])
+    end_date = has_title_filter ? nil : parse_date(filters[:end_date])
     title_needle = has_title_filter ? normalize_text(title_filter) : ''
 
     entries.select do |entry|
@@ -171,8 +181,8 @@ class CalendarEntriesRepository
     order = sort.to_s.downcase == 'desc' ? -1 : 1
     entries.sort_by do |entry|
       date = entry[:release_date]
-      timestamp = date ? date.to_i : Float::INFINITY
-      order == -1 ? -timestamp : timestamp
+      day = date ? date.jd : Float::INFINITY
+      order == -1 ? -day : day
     end
   end
 
@@ -203,7 +213,7 @@ class CalendarEntriesRepository
     title = (row[:title] || row['title']).to_s.strip
     return unless type && !title.empty?
 
-    release_date = parse_time(row[:release_date] || row['release_date'])
+    release_date = parse_date(row[:release_date] || row['release_date'])
     genres = normalize_list(row[:genres] || row['genres'])
     languages = normalize_list(row[:languages] || row['languages'])
     countries = normalize_list(row[:countries] || row['countries'])
@@ -345,6 +355,23 @@ class CalendarEntriesRepository
       Time.parse(value)
     else
       nil
+    end
+  rescue ArgumentError
+    nil
+  end
+
+  # Une date de sortie est civile : la date telle qu'écrite (« 2026-10-22 »
+  # ou « 2026-10-22T00:00:00+02:00 »), sans conversion de fuseau.
+  def parse_date(value)
+    case value
+    when Time, DateTime
+      value.to_date
+    when Date
+      value
+    when String
+      return if value.strip.empty?
+
+      Date.parse(value)
     end
   rescue ArgumentError
     nil
