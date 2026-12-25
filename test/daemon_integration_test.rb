@@ -405,6 +405,20 @@ class DaemonIntegrationTest < Minitest::Test
     assert_includes response.body, 'Media Librarian'
   end
 
+  def test_dashboard_root_versions_every_local_asset
+    boot_daemon_environment
+
+    body = control_get_raw('/').body
+    refute_includes body, '__APP_VERSION__'
+
+    local_refs = body.scan(/(?:src|href)="([^"]+)"/).flatten.reject { |ref| ref.include?('://') }
+    assert_operator local_refs.size, :>=, 5
+    local_refs.each do |ref|
+      assert_match(/\?v=\d{12}\z/, ref, "ressource sans version : #{ref}")
+    end
+    assert_equal 1, body.scan(/\?v=(\d{12})/).flatten.uniq.size
+  end
+
   def test_session_authentication_enables_access
     boot_daemon_environment(authenticate: false)
 
