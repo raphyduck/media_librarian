@@ -2266,8 +2266,7 @@ function resolveCalendarDate(entry) {
   if (!raw) {
     return null;
   }
-  const date = new Date(raw);
-  return Number.isNaN(date.getTime()) ? null : date;
+  return parseCivilDate(raw);
 }
 
 function updateCalendarGenres() {
@@ -2482,21 +2481,11 @@ function entryMatchesFilters(entry, filters) {
 function buildCalendarGroups(entries, view) {
   const currentYear = new Date().getFullYear();
   const groups = new Map();
-  const startOfWeek = (date) => {
-    const copy = new Date(date);
-    const weekday = (copy.getDay() + 6) % 7;
-    copy.setHours(0, 0, 0, 0);
-    copy.setDate(copy.getDate() - weekday);
-    return copy;
-  };
+  const startOfWeek = calendarStartOfWeek;
 
   entries.forEach((entry) => {
     const date = resolveCalendarDate(entry);
-    const key = date
-      ? view === 'month'
-        ? `${date.getFullYear()}-${date.getMonth()}`
-        : startOfWeek(date).toISOString()
-      : 'no-date';
+    const key = date ? calendarGroupKey(date, view) : 'no-date';
     if (!groups.has(key)) {
       const label = (() => {
         if (!date) return 'Sans date';
@@ -2843,7 +2832,7 @@ function buildCalendarImportPayload(entry, options = {}) {
 
   const releaseDate = resolveCalendarDate(entry);
   if (releaseDate instanceof Date && !Number.isNaN(releaseDate.getTime())) {
-    payload.release_date = releaseDate.toISOString();
+    payload.release_date = formatCalendarDate(releaseDate);
   }
   const synopsis = pickEntryValue(entry, ['synopsis', 'overview', 'summary', 'description', 'plot']);
   if (synopsis) {
@@ -3291,10 +3280,7 @@ function renderCollectionCard(entry) {
   } else {
     titleEl.textContent = titleText;
   }
-  const releaseDate = (() => {
-    const date = entry.released_at ? new Date(entry.released_at) : null;
-    return date instanceof Date && !Number.isNaN(date.getTime()) ? date : null;
-  })();
+  const releaseDate = parseCivilDate(entry.released_at);
   const addedAt = (() => {
     const date = entry.created_at ? new Date(entry.created_at) : null;
     return date instanceof Date && !Number.isNaN(date.getTime()) ? date : null;
@@ -3606,7 +3592,7 @@ function buildWatchlistMediaCell(entry) {
   const ids = entry && typeof entry.ids === 'object' ? entry.ids : {};
   const title = entry.title || '';
   const type = entry.type || '';
-  const releaseDateYear = entry.release_date ? new Date(entry.release_date).getFullYear() : '';
+  const releaseDateYear = entry.release_date ? parseCivilDate(entry.release_date)?.getFullYear() ?? '' : '';
   const year = entry.year || entry.release_year || (Number.isFinite(releaseDateYear) ? releaseDateYear : '');
   const imdb = entry.imdb_id || ids.imdb || '';
   const url = entry.url || '';
@@ -3658,7 +3644,7 @@ function buildWatchlistTrackerCell(entry, trackers, hasTrackers) {
 
   const ids = entry && typeof entry.ids === 'object' ? entry.ids : {};
   const title = entry.title || '';
-  const releaseDateYear = entry.release_date ? new Date(entry.release_date).getFullYear() : '';
+  const releaseDateYear = entry.release_date ? parseCivilDate(entry.release_date)?.getFullYear() ?? '' : '';
   const year = entry.year || entry.release_year || (Number.isFinite(releaseDateYear) ? releaseDateYear : '');
   const imdb = entry.imdb_id || ids.imdb || '';
   const externalId = imdb || entry.id || ids.slug || '';
