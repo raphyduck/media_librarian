@@ -79,6 +79,7 @@ class Daemon
         []
       end
       local = local.select { |entry| entry[:year].to_i == year.to_i } if year
+      local = local.map { |entry| repository.serialize(entry) }
 
       seen = {}
       merged = local.map do |entry|
@@ -108,7 +109,7 @@ class Daemon
           # Calendar entries are stored under their original title (resolved at
           # persist time, backfilled by scripts/fix_calendar_entry_original_titles.rb),
           # so the local entry wins as-is.
-          merged << existing.merge(in_calendar: true)
+          merged << repository.serialize(existing).merge(in_calendar: true)
           seen[key] = true
         else
           merged << entry
@@ -276,7 +277,7 @@ class Daemon
     def normalize_calendar_date(value)
       return nil if value.nil? || value.to_s.strip.empty?
 
-      Time.parse(value.to_s)
+      Date.parse(value.to_s)
     rescue ArgumentError
       nil
     end

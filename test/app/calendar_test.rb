@@ -177,7 +177,7 @@ class CalendarTest < Minitest::Test
       entry = result[:entries].first
       assert_equal 'Foxtrot', entry[:title]
       assert entry[:in_interest_list]
-      assert_equal '2024-05-01T00:00:00+00:00', entry[:release_date]
+      assert_equal '2024-05-01', entry[:release_date]
     end
 
     db.verify
@@ -246,10 +246,50 @@ class CalendarTest < Minitest::Test
     end
 
     assert_equal 200, response.status
-    assert_kind_of Time, filters[:start_date]
-    assert_kind_of Time, filters[:end_date]
-    assert_equal Time.utc(2024, 1, 8), filters[:start_date]
-    assert_equal Time.utc(2024, 1, 14), filters[:end_date]
+    assert_kind_of Date, filters[:start_date]
+    assert_kind_of Date, filters[:end_date]
+    assert_equal Date.new(2024, 1, 8), filters[:start_date]
+    assert_equal Date.new(2024, 1, 14), filters[:end_date]
+  end
+
+  def test_release_date_is_a_civil_date_whatever_the_stored_form
+    db = stub_calendar_rows([
+      { source: 'trakt', external_id: 'movie-1', imdb_id: 'tt34890576', title: 'Clayface', media_type: 'movie',
+        release_date: '2026-10-22T00:00:00+02:00', created_at: '2026-03-12 19:18:36 UTC', updated_at: '2026-12-25 21:42:39 UTC' },
+      { source: 'trakt', external_id: 'movie-2', imdb_id: 'tt0901', title: 'Bravo', media_type: 'movie',
+        release_date: Date.new(2026, 10, 22) }
+    ])
+
+    WatchlistStore.stub(:fetch, []) do
+      calendar = Calendar.new(app: @environment.application)
+      entries = calendar.entries(sort: 'asc')[:entries].to_h { |entry| [entry[:title], entry] }
+
+      assert_equal '2026-10-22', entries['Clayface'][:release_date]
+      assert_equal '2026-10-22', entries['Bravo'][:release_date]
+      assert_equal 2026, entries['Clayface'][:year]
+      assert_equal '2026-03-12T19:18:36Z', entries['Clayface'][:created_at]
+      assert_equal '2026-12-25T21:42:39Z', entries['Clayface'][:updated_at]
+    end
+
+    db.verify
+  end
+
+  def test_release_date_filter_keeps_both_window_edges
+    db = stub_calendar_rows([
+      { source: 'trakt', external_id: 'movie-1', imdb_id: 'tt0601', title: 'Debut', media_type: 'movie', release_date: '2026-10-22T00:00:00+02:00' },
+      { source: 'trakt', external_id: 'movie-2', imdb_id: 'tt0602', title: 'Fin', media_type: 'movie', release_date: '2026-10-28' },
+      { source: 'trakt', external_id: 'movie-3', imdb_id: 'tt0603', title: 'Trop tot', media_type: 'movie', release_date: '2026-10-21' },
+      { source: 'trakt', external_id: 'movie-4', imdb_id: 'tt0604', title: 'Trop tard', media_type: 'movie', release_date: '2026-10-29' }
+    ])
+
+    WatchlistStore.stub(:fetch, []) do
+      calendar = Calendar.new(app: @environment.application)
+      result = calendar.entries(start_date: Date.new(2026, 10, 22), end_date: Date.new(2026, 10, 28))
+
+      assert_equal %w[Debut Fin], result[:entries].map { |entry| entry[:title] }.sort
+    end
+
+    db.verify
   end
 
   def test_handle_calendar_refresh_request_enqueues_job

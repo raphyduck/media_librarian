@@ -241,21 +241,25 @@ class CollectionRepository
     normalized.sub(/\s*(?:\(\d{4}\)|\d{4})\z/, '').strip
   end
 
+  # Date de sortie civile « AAAA-MM-JJ » : aucun passage par UTC, sinon une
+  # date écrite « 2026-10-22T00:00:00+02:00 » recule au 21.
   def build_released_at(value)
-    return nil if value.nil?
-
-    if value.is_a?(Date)
-      return Time.utc(value.year, value.month, value.day).iso8601
-    end
-
-    Time.parse(value.to_s).utc.iso8601
-  rescue StandardError
-    nil
+    civil_date(value)&.iso8601
   end
 
   def extract_year(value)
-    date = value.is_a?(Date) ? value : Time.parse(value.to_s)
-    date.year
+    civil_date(value)&.year
+  end
+
+  def civil_date(value)
+    case value
+    when nil then nil
+    when Time, DateTime then value.to_date
+    when Date then value
+    else
+      text = value.to_s.strip
+      text.empty? ? nil : Date.parse(text)
+    end
   rescue StandardError
     nil
   end

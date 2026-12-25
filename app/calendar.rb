@@ -83,6 +83,6 @@ class Calendar
   end
 
   def serialize_entry(entry)
-    entry.merge(release_date: entry[:release_date]&.iso8601)
+    repository.serialize(entry)
   end
 end

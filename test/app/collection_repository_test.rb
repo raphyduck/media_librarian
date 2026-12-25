@@ -164,6 +164,16 @@ class CollectionRepositoryTest < Minitest::Test
     assert_equal ['/tmp/media/meta.mkv'], entry[:files]
   end
 
+  def test_released_at_keeps_the_civil_day_written_with_an_offset
+    insert_media([{ imdb_id: 'ttclayface', local_path: '/tmp/media/clayface.mkv', created_at: '2026-03-12T19:18:36Z' }])
+    insert_calendar_entry(imdb_id: 'ttclayface', title: 'Clayface', release_date: '2026-10-22T00:00:00+02:00')
+
+    entry = @repository.paginated_entries(sort: 'title', page: 1, per_page: 10)[:entries].first
+
+    assert_equal '2026-10-22', entry[:released_at]
+    assert_equal 2026, entry[:year]
+  end
+
   def test_search_matches_titles_from_media_and_calendar_entries
     insert_media([
       { imdb_id: 'ttlocal', local_path: '/tmp/media/Unique Title.mkv' },

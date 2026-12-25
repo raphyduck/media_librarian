@@ -1,0 +1,67 @@
+#!/bin/bash
+# Essai : dates de sortie civiles du calendrier et de la collection.
+# Lance : bundle exec rake test ; TZ=Europe/Paris bundle exec rake test ;
+# node --test test/web/*.test.js pour UTC, Europe/Paris, America/Los_Angeles, Pacific/Kiritimati.
+# Lançable sans fusion :
+#   planificateur_chantier(action="essai", ref="tests-calendar")
+# Ne modifie rien de persistant : aucune écriture dans le clone, aucun accès réseau,
+# aucune base touchée. Seul un journal temporaire est créé et supprimé.
+set -u
+
+cd "$(dirname "$0")/../.." || { echo "ERREUR : racine du clone introuvable" >&2; exit 1; }
+RACINE="$(pwd)"
+if [ ! -f "$RACINE/librarian.rb" ] || [ ! -f "$RACINE/Gemfile" ] || [ ! -d "$RACINE/test" ]; then
+  echo "ERREUR : $RACINE n'est pas un clone de media_librarian : essai refusé" >&2
+  exit 1
+fi
+cd "$RACINE" || exit 1
+
+# Résolution de bundle : identique à serveur/essais/tests-torrent-search.sh
+if [ -x /home/raph/.rvm/wrappers/default/bundle ]; then
+  BUNDLE=/home/raph/.rvm/wrappers/default/bundle
+else
+  BUNDLE=bundle
+fi
+if ! command -v "$BUNDLE" >/dev/null 2>&1; then
+  echo "ERREUR : bundle introuvable ($BUNDLE)" >&2
+  exit 1
+fi
+export BUNDLE_GEMFILE="$RACINE/Gemfile"
+echo "clone : $RACINE"
+echo "bundle : $BUNDLE"
+
+NB_ECHECS=0
+ETAPES=0
+JOURNAL="$(mktemp "${TMPDIR:-/tmp}/tests-calendar.XXXXXX")"
+trap 'rm -f "$JOURNAL"' EXIT INT TERM
+
+lancer() {
+  # lancer <libellé> <commande...> : affiche la sortie entière, compte les échecs
+  local libelle="$1"; shift
+  ETAPES=$((ETAPES + 1))
+  echo "== $libelle"
+  "$@" 2>&1 | tee "$JOURNAL"
+  local statut=${PIPESTATUS[0]}
+  if [ "$statut" -eq 0 ]; then
+    echo "== OK : $libelle"
+  else
+    echo "== ÉCHEC ($statut) : $libelle"
+    NB_ECHECS=$((NB_ECHECS + 1))
+  fi
+  return 0
+}
+
+lancer "bundle exec rake test (TZ du système)" "$BUNDLE" exec rake test
+lancer "bundle exec rake test (TZ=Europe/Paris)" env TZ=Europe/Paris "$BUNDLE" exec rake test
+
+for tz in UTC Europe/Paris America/Los_Angeles Pacific/Kiritimati; do
+  lancer "node --test test/web/*.test.js (TZ=$tz)" env TZ="$tz" node --test test/web/*.test.js
+done
+
+echo "== RÉSUMÉ : $((ETAPES - NB_ECHECS))/$ETAPES étapes OK, $NB_ECHECS échec(s)"
+if [ "$NB_ECHECS" -eq 0 ]; then
+  echo "RÉSULTAT : OK"
+  exit 0
+fi
+echo "RÉSULTAT : ÉCHEC"
+exit 1

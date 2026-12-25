@@ -137,6 +137,35 @@ class DaemonRoutesTest < Minitest::Test
     end
   end
 
+  def test_calendar_search_serializes_stored_dates_as_civil_day_and_utc_instants
+    # Une ligne stockée « 2026-10-22T00:00:00+02:00 » doit sortir « 2026-10-22 » :
+    # chemin local (entries) et chemin existing (provider dont l'imdb_id est déjà au calendrier).
+    stored = {
+      imdb_id: 'tt34890576', title: 'Clayface', type: 'movie', year: 2026,
+      release_date: Date.new(2026, 10, 22),
+      created_at: Time.parse('2026-03-12 19:18:36 UTC'),
+      updated_at: Time.parse('2026-12-25 21:42:39 UTC')
+    }
+    fake_repo = CalendarEntriesRepository.allocate
+    fake_repo.define_singleton_method(:entries) { |_filters| { entries: [stored] } }
+    fake_repo.define_singleton_method(:load_entries) { [stored] }
+
+    with_fake_calendar_repository(fake_repo) do
+      local_only = Daemon.send(:merge_calendar_search_results, [], 'clayface', nil, nil)
+      assert_equal '2026-10-22', local_only.first[:release_date]
+      assert_equal '2026-03-12T19:18:36Z', local_only.first[:created_at]
+      assert_equal '2026-12-25T21:42:39Z', local_only.first[:updated_at]
+
+      folded = Daemon.send(:merge_calendar_search_results,
+                           [{ imdb_id: 'tt34890576', title: 'Clayface', source: 'tmdb' }],
+                           'clayface', nil, nil)
+      assert_equal 1, folded.size, 'the provider result folds into the stored entry'
+      assert folded.first[:in_calendar]
+      assert_equal '2026-10-22', folded.first[:release_date]
+      assert_equal '2026-03-12T19:18:36Z', folded.first[:created_at]
+    end
+  end
+
   def test_calendar_search_merge_filters_local_matches_by_year
     entries = [
       { imdb_id: 'tt1', title: 'Remake', type: 'movie', year: 2025 },
