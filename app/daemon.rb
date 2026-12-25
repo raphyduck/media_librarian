@@ -988,12 +988,12 @@ class Daemon
           if req.path == '/' || req.path == '/index.html'
             if File.exist?(index_path)
               res['Content-Type'] = 'text/html; charset=utf-8'
-              # index.html carries the cache-busting app.js?v= stamp; if the
-              # browser caches index.html itself, users keep running stale JS
-              # after a deploy. Force revalidation on every load.
+              # Every local asset in index.html carries the ?v=__APP_VERSION__
+              # stamp: a CDN or browser cache can then never serve an old JS
+              # under the URL of a new one. Force revalidation of index.html.
               res['Cache-Control'] = 'no-cache'
               res.body = File.read(index_path)
-                             .gsub('app.js?v=__APP_VERSION__', "app.js?v=#{@web_asset_version}")
+                             .gsub('__APP_VERSION__', @web_asset_version)
             else
               res.status = 404
             end
