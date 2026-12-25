@@ -1,9 +1,11 @@
 #!/bin/bash
 # Essai : dates de sortie civiles du calendrier et de la collection.
-# Lance : bundle exec rake test ; TZ=Europe/Paris bundle exec rake test ;
-# node --test test/web/*.test.js pour UTC, Europe/Paris, America/Los_Angeles, Pacific/Kiritimati.
-# Lançable sans fusion :
-#   planificateur_chantier(action="essai", ref="tests-calendar")
+# S'exécute sur le clone déployé de /home/raph/bin/media_librarian (racine du script).
+# Lance, un processus par fichier Ruby (la suite complète est rouge/hangante sur master,
+# causes préexistantes : dossier infra-medialib-suite-tests-zeitwerk) :
+#   bundle exec ruby -Itest <fichier> pour les 7 fichiers calendrier/collection ci-dessous,
+#   puis TZ=Europe/Paris, puis node --test test/web/*.test.js pour UTC, Europe/Paris,
+#   America/Los_Angeles, Pacific/Kiritimati.
 # Ne modifie rien de persistant : aucune écriture dans le clone, aucun accès réseau,
 # aucune base touchée. Seul un journal temporaire est créé et supprimé.
 set -u
@@ -51,8 +53,22 @@ lancer() {
   return 0
 }
 
-lancer "bundle exec rake test (TZ du système)" "$BUNDLE" exec rake test
-lancer "bundle exec rake test (TZ=Europe/Paris)" env TZ=Europe/Paris "$BUNDLE" exec rake test
+FICHIERS_RUBY="
+test/app/calendar_test.rb
+test/app/calendar_entries_repository_test.rb
+test/app/collection_repository_test.rb
+test/daemon_routes_test.rb
+test/daemon_scheduler_calendar_test.rb
+test/daemon_calendar_bootstrap_test.rb
+test/services/calendar_feed_service_test.rb
+"
+
+for fichier in $FICHIERS_RUBY; do
+  lancer "ruby -Itest $fichier (TZ du système)" "$BUNDLE" exec ruby -Itest "$fichier"
+done
+for fichier in $FICHIERS_RUBY; do
+  lancer "ruby -Itest $fichier (TZ=Europe/Paris)" env TZ=Europe/Paris "$BUNDLE" exec ruby -Itest "$fichier"
+done
 
 for tz in UTC Europe/Paris America/Los_Angeles Pacific/Kiritimati; do
   lancer "node --test test/web/*.test.js (TZ=$tz)" env TZ="$tz" node --test test/web/*.test.js
