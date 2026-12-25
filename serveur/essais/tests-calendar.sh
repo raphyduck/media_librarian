@@ -35,10 +35,12 @@ echo "bundle : $BUNDLE"
 NB_ECHECS=0
 ETAPES=0
 JOURNAL="$(mktemp "${TMPDIR:-/tmp}/tests-calendar.XXXXXX")"
-trap 'rm -f "$JOURNAL"' EXIT INT TERM
+ECHECS_LIBELLES="$(mktemp "${TMPDIR:-/tmp}/tests-calendar-echecs.XXXXXX")"
+trap 'rm -f "$JOURNAL" "$ECHECS_LIBELLES"' EXIT INT TERM
 
 lancer() {
-  # lancer <libellé> <commande...> : affiche la sortie entière, compte les échecs
+  # lancer <libellé> <commande...> : affiche la sortie entière, compte les échecs,
+  # garde la sortie de l'étape (JOURNAL) pour le détail final en cas d'échec
   local libelle="$1"; shift
   ETAPES=$((ETAPES + 1))
   echo "== $libelle"
@@ -49,6 +51,12 @@ lancer() {
   else
     echo "== ÉCHEC ($statut) : $libelle"
     NB_ECHECS=$((NB_ECHECS + 1))
+    {
+      echo "### $libelle (statut $statut)"
+      grep -E '^(Failure|Error)|^[[:space:]]*(Failure|Error):|runs, |^== ÉCHEC|\.rb:[0-9]+:in|Expected|expected|NoMethodError|undefined method' "$JOURNAL" | head -60
+      echo "--- 30 dernières lignes de l'étape :"
+      tail -n 30 "$JOURNAL"
+    } >> "$ECHECS_LIBELLES"
   fi
   return 0
 }
@@ -75,6 +83,10 @@ for tz in UTC Europe/Paris America/Los_Angeles Pacific/Kiritimati; do
 done
 
 echo "== RÉSUMÉ : $((ETAPES - NB_ECHECS))/$ETAPES étapes OK, $NB_ECHECS échec(s)"
+if [ "$NB_ECHECS" -gt 0 ]; then
+  echo "== DÉTAIL DES ÉCHECS"
+  cat "$ECHECS_LIBELLES"
+fi
 if [ "$NB_ECHECS" -eq 0 ]; then
   echo "RÉSULTAT : OK"
   exit 0

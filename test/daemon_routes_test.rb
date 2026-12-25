@@ -84,7 +84,7 @@ class DaemonRoutesTest < Minitest::Test
 
   def test_calendar_search_lists_local_matches_and_deduplicates_provider_results
     local_entry = { imdb_id: 'tt1', title: "L'Âme idéale", type: 'movie', year: 2025, in_interest_list: true }
-    fake_repo = Object.new
+    fake_repo = CalendarEntriesRepository.allocate
     fake_repo.define_singleton_method(:entries) { |_filters| { entries: [local_entry] } }
     fake_repo.define_singleton_method(:load_entries) { [local_entry] }
     provider_entries = [
@@ -107,7 +107,7 @@ class DaemonRoutesTest < Minitest::Test
     # persist time, backfilled by scripts/fix_calendar_entry_original_titles.rb),
     # so a fold keeps the local entry — title and flags — untouched.
     known = { imdb_id: 'tt3', title: "L'Âme idéale", type: 'movie', downloaded: true }
-    fake_repo = Object.new
+    fake_repo = CalendarEntriesRepository.allocate
     fake_repo.define_singleton_method(:entries) { |_filters| { entries: [] } }
     fake_repo.define_singleton_method(:load_entries) { [known] }
     provider_entries = [{ imdb_id: 'tt3', title: 'You Found Me', source: 'tmdb' }]
@@ -125,7 +125,7 @@ class DaemonRoutesTest < Minitest::Test
     # OMDb titles are IMDb primary titles (often English), not original ones:
     # they must never override the local title.
     known = { imdb_id: 'tt4', title: 'Titre local', type: 'movie' }
-    fake_repo = Object.new
+    fake_repo = CalendarEntriesRepository.allocate
     fake_repo.define_singleton_method(:entries) { |_filters| { entries: [] } }
     fake_repo.define_singleton_method(:load_entries) { [known] }
     provider_entries = [{ imdb_id: 'tt4', title: 'English Title', source: 'omdb' }]
@@ -171,7 +171,7 @@ class DaemonRoutesTest < Minitest::Test
       { imdb_id: 'tt1', title: 'Remake', type: 'movie', year: 2025 },
       { imdb_id: 'tt2', title: 'Remake', type: 'movie', year: 1990 }
     ]
-    fake_repo = Object.new
+    fake_repo = CalendarEntriesRepository.allocate
     fake_repo.define_singleton_method(:entries) { |_filters| { entries: entries } }
     fake_repo.define_singleton_method(:load_entries) { entries }
 
