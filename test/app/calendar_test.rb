@@ -315,6 +315,22 @@ class CalendarTest < Minitest::Test
     assert_equal({ 'job' => job.to_h }, JSON.parse(response.body))
   end
 
+  def test_short_films_are_not_returned_by_calendar
+    db = stub_calendar_rows([
+      { source: 'omdb', external_id: 'tt49058294', imdb_id: 'tt49058294', title: 'Remain Calm',
+        media_type: 'movie', genres: %w[Short Horror], release_date: '2026-10-12' },
+      { source: 'omdb', external_id: 'tt1234', imdb_id: 'tt1234', title: 'Alpha',
+        media_type: 'movie', genres: ['Drama'], release_date: '2026-10-13' }
+    ])
+
+    WatchlistStore.stub(:fetch, []) do
+      result = Calendar.new(app: @environment.application).entries({})
+      assert_equal %w[Alpha], result[:entries].map { |entry| entry[:title] }
+    end
+
+    db.verify
+  end
+
   private
 
   def stub_calendar_rows(rows)
@@ -335,20 +351,6 @@ class CalendarTest < Minitest::Test
     def entries(filters)
       @on_entries.call(filters) if @on_entries
       { entries: [], page: 1, per_page: 50, total: 0, total_pages: 0 }
-    end
-  end
-
-  def test_short_films_are_not_returned_by_calendar
-    stub_calendar_rows([
-      { source: 'omdb', external_id: 'tt49058294', imdb_id: 'tt49058294', title: 'Remain Calm',
-        media_type: 'movie', genres: %w[Short Horror], release_date: '2026-10-12' },
-      { source: 'omdb', external_id: 'tt1234', imdb_id: 'tt1234', title: 'Alpha',
-        media_type: 'movie', genres: ['Drama'], release_date: '2026-10-13' }
-    ])
-
-    WatchlistStore.stub(:fetch, []) do
-      result = Calendar.new(app: @environment.application).entries({})
-      assert_equal %w[Alpha], result[:entries].map { |entry| entry[:title] }
     end
   end
 end

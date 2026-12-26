@@ -2,8 +2,9 @@
 
 require 'minitest/autorun'
 require 'sequel'
+Sequel.extension :migration
 
-require_relative '../../lib/db/migrations/024_purge_short_calendar_entries'
+MIGRATION_024_PATH = File.expand_path('../../lib/db/migrations/024_purge_short_calendar_entries.rb', __dir__)
 
 class Migration024PurgeShortCalendarEntriesTest < Minitest::Test
   def setup
@@ -51,7 +52,7 @@ class Migration024PurgeShortCalendarEntriesTest < Minitest::Test
   private
 
   def apply_migration
-    migration = Sequel::Migration.descendants.last
-    migration.apply(@db, :up)
+    load MIGRATION_024_PATH
+    Sequel::Migration.descendants.last.apply(@db, :up)
   end
 end

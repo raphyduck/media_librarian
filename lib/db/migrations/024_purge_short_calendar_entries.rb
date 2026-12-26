@@ -7,7 +7,7 @@ require 'json'
 # The test is inlined: this migration must not depend on application classes.
 Sequel.migration do
   up do
-    break unless table_exists?(:calendar_entries)
+    next unless table_exists?(:calendar_entries)
 
     short_ids = self[:calendar_entries].select(:id, :genres).each_with_object([]) do |row, memo|
       genres = begin
