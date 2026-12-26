@@ -529,4 +529,24 @@ class FileSystemScanServiceTest < Minitest::Test
       end
     end
   end
+
+  def test_short_film_found_by_the_scan_is_not_added_to_the_calendar
+    movie = Struct.new(:ids, :year).new({ 'imdb' => 'tt34728938' }, 2026)
+    request = MediaLibrarian::Services::FileSystemScanRequest.new(root_path: @tmp_dir, type: 'movies')
+    library = {
+      'movieDistant2026' => {
+        type: 'movies', name: 'Distant', full_name: 'Distant (2026)', movie: movie,
+        files: [{ name: @file_path }]
+      }
+    }
+    enriched = [{ imdb_id: 'tt34728938', title: 'Distant', media_type: 'movie', source: 'local',
+                  genres: %w[Short Drama], external_id: 'tt34728938', ids: { 'imdb' => 'tt34728938' } }]
+
+    MediaLibrarian::Services::CalendarFeedService.stub(:enrich_entries, ->(_entries, **) { enriched }) do
+      @service.stub(:build_library, ->(*_args) { library }) { @service.scan(request) }
+    end
+
+    assert_empty @db.rows.select { |row| row[:table] == :calendar_entries }
+    assert(@db.rows.any? { |row| row[:table] == :local_media })
+  end
 end

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'json'
 require 'set'
 require 'time'
 
@@ -7,6 +8,24 @@ require_relative '../lib/watchlist_store'
 
 class CalendarEntriesRepository
   include MediaLibrarian::AppContainerSupport
+
+  # Règle unique de ce qu'est un court-métrage : un genre valant exactement
+  # « short » (sans casse ni espaces). Utilisée par la lecture, la persistance
+  # et le scan local.
+  def self.short_film?(genres)
+    values = case genres
+             when Array then genres
+             when String
+               begin
+                 parsed = JSON.parse(genres)
+                 parsed.is_a?(Array) ? parsed : genres.split(',')
+               rescue JSON::ParserError
+                 genres.split(',')
+               end
+             else []
+             end
+    values.any? { |genre| genre.to_s.strip.downcase == 'short' }
+  end
 
   def initialize(app: self.class.app)
     self.class.configure(app: app)
@@ -214,7 +233,10 @@ class CalendarEntriesRepository
     return unless type && !title.empty?
 
     release_date = parse_date(row[:release_date] || row['release_date'])
-    genres = normalize_list(row[:genres] || row['genres'])
+    raw_genres = row[:genres] || row['genres']
+    return if self.class.short_film?(raw_genres)
+
+    genres = normalize_list(raw_genres)
     languages = normalize_list(row[:languages] || row['languages'])
     countries = normalize_list(row[:countries] || row['countries'])
     poster_url = normalize_url(row[:poster_url] || row['poster_url'])

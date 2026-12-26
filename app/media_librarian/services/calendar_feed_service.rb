@@ -7,6 +7,7 @@ require 'json'
 require 'httparty'
 require 'set'
 require_relative '../../../lib/omdb_api'
+require_relative '../../calendar_entries_repository'
 require_relative '../../../lib/metadata'
 require_relative '../../../lib/simple_speaker'
 require_relative '../../../lib/media_librarian/imdb_identifier'
@@ -65,9 +66,9 @@ module MediaLibrarian
         stats = recompute_stats(stats, normalized)
         speaker.speak_up("Calendar feed collected #{normalized.length} items")
         speaker.speak_up('[debug] calendar: calling persist_entries', 0, Thread.current, 1)
-        persist_entries(normalized)
-        speaker.speak_up("Calendar feed persisted #{normalized.length} items#{summary_suffix(stats)}")
-        normalized
+        persisted = persist_entries(normalized)
+        speaker.speak_up("Calendar feed persisted #{persisted.length} items#{summary_suffix(stats)}")
+        persisted
       end
 
       def search(title:, year: nil, type: nil, persist: true, include_existing: false)
@@ -101,6 +102,10 @@ module MediaLibrarian
 
       def calendar_table_available?
         db && db.table_exists?(:calendar_entries)
+      end
+
+      def short_entry?(entry)
+        CalendarEntriesRepository.short_film?(entry[:genres] || entry['genres'])
       end
 
       def filter_existing_entries(entries)
@@ -156,6 +161,7 @@ module MediaLibrarian
 
         release_date = parse_date(entry[:release_date])
         return if date_range && release_date && !date_range.cover?(release_date)
+        return if short_entry?(entry)
 
         source = entry[:source].to_s.strip.downcase
         external_id = entry[:external_id].to_s.strip
@@ -275,6 +281,10 @@ module MediaLibrarian
 
         speaker&.speak_up('[debug] calendar: persist_entries start', 0, Thread.current, 1)
         prepared = entries.filter_map { |entry| ensure_imdb_id(entry) }
+        return [] if prepared.empty?
+
+        shorts, prepared = prepared.partition { |entry| short_entry?(entry) }
+        shorts.each { |entry| db.delete_rows(:calendar_entries, { imdb_id: entry[:imdb_id] }) }
         return [] if prepared.empty?
 
         prepared.each { |entry| resolve_original_movie_title(entry) }

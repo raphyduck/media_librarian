@@ -132,4 +132,34 @@ class CalendarEntriesRepositoryTest < Minitest::Test
     filtered = repository.entries({ title: 'ame ideale' })
     assert_equal ["L'Âme idéale"], filtered[:entries].map { |entry| entry[:title] }
   end
+
+  def test_short_films_are_not_loaded_from_calendar_rows
+    calendar_rows = [
+      { media_type: 'movie', title: 'Remain Calm', imdb_id: 'tt49058294', genres: %w[Short Horror] },
+      { media_type: 'movie', title: 'Alpha', imdb_id: 'tt1234', genres: %w[Horror] }
+    ]
+    @app.db = FakeDb.new(calendar_rows: calendar_rows, local_rows: [])
+
+    repository = CalendarEntriesRepository.new(app: @app)
+    assert_equal %w[Alpha], repository.load_entries.map { |entry| entry[:title] }
+    assert_empty repository.entries(genres: ['Short'])[:entries]
+  end
+
+  def test_short_films_stored_as_json_text_are_not_loaded
+    calendar_rows = [
+      { media_type: 'movie', title: 'Remain Calm', imdb_id: 'tt49058294', genres: '["Short","Horror"]' },
+      { media_type: 'movie', title: 'Alpha', imdb_id: 'tt1234', genres: '["Horror"]' }
+    ]
+    @app.db = FakeDb.new(calendar_rows: calendar_rows, local_rows: [])
+
+    assert_equal %w[Alpha], CalendarEntriesRepository.new(app: @app).load_entries.map { |entry| entry[:title] }
+  end
+
+  def test_short_film_rule_matches_exact_genre_only
+    assert CalendarEntriesRepository.short_film?(['  short ', 'Horror'])
+    assert CalendarEntriesRepository.short_film?('["SHORT"]')
+    refute CalendarEntriesRepository.short_film?(['Shorts', 'Drama'])
+    refute CalendarEntriesRepository.short_film?(nil)
+    refute CalendarEntriesRepository.short_film?([])
+  end
 end
