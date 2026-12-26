@@ -2060,4 +2060,43 @@ class CalendarFeedServiceTest < Minitest::Test
     end
   end
 
+  def test_refresh_short_films_only_persists_the_normal_film
+    provider = FakeProvider.new([
+      base_entry.merge(external_id: 'tt49058294', imdb_id: 'tt49058294', title: 'Remain Calm', genres: %w[Short Horror]),
+      base_entry.merge(external_id: 'tt1234', imdb_id: 'tt1234', title: 'Alpha', genres: ['Drama'])
+    ])
+
+    service = MediaLibrarian::Services::CalendarFeedService.new(app: nil, speaker: @speaker, db: @db, providers: [provider])
+    returned = service.refresh(date_range: Date.today..(Date.today + 5), limit: 10)
+
+    assert_equal %w[Alpha], @db.get_rows(:calendar_entries).map { |row| row[:title] }
+    assert_equal %w[Alpha], returned.map { |entry| entry[:title] }
+  end
+
+  def test_persist_short_film_removes_existing_row_without_updating_it
+    @db.insert_row(:calendar_entries, {
+      source: 'tmdb', external_id: 'tt49058294', imdb_id: 'tt49058294', title: 'Remain Calm',
+      media_type: 'movie', genres: ['Horror'], release_date: Date.new(2026, 10, 12)
+    }, 1)
+
+    service = MediaLibrarian::Services::CalendarFeedService.new(app: nil, speaker: @speaker, db: @db, providers: [])
+    result = service.persist_entry(base_entry.merge(
+      external_id: 'tt49058294', imdb_id: 'tt49058294', title: 'Remain Calm', genres: %w[Short Horror]
+    ))
+
+    assert_nil result
+    assert_empty @db.get_rows(:calendar_entries, { imdb_id: 'tt49058294' })
+  end
+
+  def test_search_does_not_return_short_films
+    provider = SearchableProvider.new([
+      base_entry.merge(source: 'tmdb', external_id: 'tt49058294', imdb_id: 'tt49058294',
+                       title: 'Remain Calm', genres: %w[Short Horror])
+    ], source: 'tmdb')
+
+    service = MediaLibrarian::Services::CalendarFeedService.new(app: nil, speaker: @speaker, db: @db, providers: [provider])
+
+    assert_empty service.search(title: 'Remain Calm', persist: true, include_existing: true)
+    assert_empty @db.get_rows(:calendar_entries)
+  end
 end

@@ -338,4 +338,17 @@ class CalendarTest < Minitest::Test
     end
   end
 
+  def test_short_films_are_not_returned_by_calendar
+    stub_calendar_rows([
+      { source: 'omdb', external_id: 'tt49058294', imdb_id: 'tt49058294', title: 'Remain Calm',
+        media_type: 'movie', genres: %w[Short Horror], release_date: '2026-10-12' },
+      { source: 'omdb', external_id: 'tt1234', imdb_id: 'tt1234', title: 'Alpha',
+        media_type: 'movie', genres: ['Drama'], release_date: '2026-10-13' }
+    ])
+
+    WatchlistStore.stub(:fetch, []) do
+      result = Calendar.new(app: @environment.application).entries({})
+      assert_equal %w[Alpha], result[:entries].map { |entry| entry[:title] }
+    end
+  end
 end
