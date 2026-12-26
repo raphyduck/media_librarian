@@ -142,7 +142,7 @@ class CalendarEntriesRepositoryTest < Minitest::Test
 
     repository = CalendarEntriesRepository.new(app: @app)
     assert_equal %w[Alpha], repository.load_entries.map { |entry| entry[:title] }
-    assert_empty repository.entries(genres: ['Short'])[:entries]
+    assert_empty repository.entries({ genres: ['Short'] })[:entries]
   end
 
   def test_short_films_stored_as_json_text_are_not_loaded
