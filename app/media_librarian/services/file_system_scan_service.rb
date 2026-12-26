@@ -184,6 +184,8 @@ module MediaLibrarian
 
         seed = calendar_seed(imdb_id, media_type, entry)
         enriched = CalendarFeedService.enrich_entries([seed], app: app, speaker: speaker, db: app&.db)&.first || seed
+        return nil if CalendarEntriesRepository.short_film?(enriched[:genres])
+
         upsert_calendar_entry(enriched)
         existing_ids[imdb_id] = enriched[:title].to_s
         enriched
